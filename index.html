@@ -394,9 +394,9 @@ details[open] summary .chev{transform:rotate(90deg)}
 <!-- MODAL: Confirmar foto de comida del plan -->
 <div id="modal-photo-confirm" class="modal-overlay">
   <div class="modal-box">
-    <div style="font-size:17px;font-weight:700;margin-bottom:4px">📷 Confirmar comida</div>
-    <div style="font-size:13px;color:#888;margin-bottom:12px">Gemini identificó esto. Corrige si algo está mal.</div>
-    <div class="field-label">Nombre del plato</div>
+    <div id="pc-title" style="font-size:17px;font-weight:700;margin-bottom:4px">📷 Confirmar comida</div>
+    <div id="pc-sub" style="font-size:13px;color:#888;margin-bottom:12px">Gemini identificó esto. Corrige si algo está mal.</div>
+    <div id="pc-name-label" class="field-label">Nombre del plato</div>
     <div style="display:flex;gap:8px;align-items:center">
       <input class="field-input" id="pc-name" placeholder="Ej: Pescado a la plancha con arroz" style="flex:1;margin-bottom:0">
       <button onclick="recalcPhotoName()" id="pc-recalc-btn" style="flex-shrink:0;padding:8px 12px;border-radius:12px;background:rgba(99,255,180,.1);border:1px solid rgba(99,255,180,.25);color:#63ffb4;font-size:12px;font-weight:600;white-space:nowrap">🔄 Recalcular</button>
@@ -2008,6 +2008,7 @@ function renderPlan(){
       } else {
         actions=`<button onclick="changePlanMealPhoto('${s.id}')" style="display:block;margin-top:4px;font-size:11px;color:#63ffb4;background:none;padding:0">📷 cambiar</button>`;
       }
+      if(analyzingSlot!==s.id) actions+=`<button onclick="changePlanMealText('${s.id}')" style="display:block;margin-top:4px;font-size:11px;color:#63ffb4;background:none;padding:0">✍️ escribir</button>`;
       actions+=`<button onclick="openRecipeFor('${s.id}')" style="display:block;margin-top:4px;font-size:11px;color:#9fd0ff;background:none;padding:0">🍴 ver receta</button>`;
       if(!done) actions+=`<button onclick="toggleSkipMeal('${s.id}')" style="display:block;margin-top:4px;font-size:11px;color:#ff9b9b;background:none;padding:0">⊘ saltar</button>`;
     }
@@ -2020,7 +2021,7 @@ function renderPlan(){
       : `<div style="font-size:13px;font-weight:700;color:#ffa94d">${cal} kcal</div><div style="font-size:11px;color:#63ffb4">${prot}g</div>`;
     html+=row(done, "", title, sub, right, `togglePlanMeal('${s.id}')`, actions);
   });
-  html+=`<div style="font-size:11px;color:#666;text-align:center;margin:2px 0 4px">Toca ✓ si la comiste, 📷 si comiste otra cosa, o ⊘ si te la brincas. El plan se recalcula solo: tu proteína se protege y las calorías que saltas se dejan caer como déficit.</div>`;
+  html+=`<div style="font-size:11px;color:#666;text-align:center;margin:2px 0 4px">Toca ✓ si la comiste, 📷 o ✍️ si comiste otra cosa, o ⊘ si te la brincas. El plan se recalcula solo: tu proteína se protege y las calorías que saltas se dejan caer como déficit.</div>`;
   document.getElementById("plan-list").innerHTML=html;
 }
 
@@ -2316,8 +2317,30 @@ async function onPlanPhoto(e){
   });
 }
 
+// Botón ✍️ de una comida del plan → describe con texto lo que comiste (sin foto) y Gemini lo estima
+function changePlanMealText(id){
+  photoConfirmData={id, name:"", cal:0, prot:0};
+  setPhotoConfirmMode(true);
+  ["pc-name","pc-cal","pc-prot"].forEach(k=>document.getElementById(k).value="");
+  setPhotoConfirmQuality("media");
+  document.getElementById("modal-photo-confirm").classList.add("open");
+  setTimeout(()=>document.getElementById("pc-name").focus(),50);
+}
+
+// Modo texto (✍️) vs foto (📷): mismo modal, solo cambian los textos
+function setPhotoConfirmMode(isText){
+  document.getElementById("pc-title").textContent=isText?"✍️ ¿Qué comiste?":"📷 Confirmar comida";
+  document.getElementById("pc-sub").textContent=isText
+    ?"Escribe qué y cuánto comiste y toca 🔄 Calcular. Puedes corregir los números antes de guardar."
+    :"Gemini identificó esto. Corrige si algo está mal.";
+  document.getElementById("pc-name-label").textContent=isText?"Descripción":"Nombre del plato";
+  document.getElementById("pc-name").placeholder=isText?"Ej: 3 huevos revueltos, 1 arepa con queso y café":"Ej: Pescado a la plancha con arroz";
+  document.getElementById("pc-recalc-btn").textContent=isText?"🔄 Calcular":"🔄 Recalcular";
+}
+
 function showPhotoConfirm(id, r){
   photoConfirmData={id, name:r.name, cal:r.cal, prot:r.prot};
+  setPhotoConfirmMode(false);
   document.getElementById("pc-name").value=r.name;
   document.getElementById("pc-cal").value=r.cal;
   document.getElementById("pc-prot").value=r.prot;
@@ -2330,8 +2353,14 @@ function setPhotoConfirmQuality(q){
   document.querySelectorAll("#pc-quality-row .qbtn").forEach(b=>b.classList.toggle("sel",b.dataset.q===q));
 }
 
-function confirmPhotoMeal(){
+async function confirmPhotoMeal(){
   if(!photoConfirmData)return;
+  // Modo ✍️: si escribió la comida pero no calculó, calcula antes de guardar
+  if(!document.getElementById("pc-cal").value){
+    if(!(document.getElementById("pc-name").value||"").trim()){alert("Escribe qué comiste.");return;}
+    await recalcPhotoName();
+    if(!document.getElementById("pc-cal").value){alert("No pude calcular las calorías. Escríbelas a mano o intenta de nuevo.");return;}
+  }
   const name=(document.getElementById("pc-name").value||"").trim()||photoConfirmData.name;
   const cal=parseInt(document.getElementById("pc-cal").value)||photoConfirmData.cal;
   const prot=parseInt(document.getElementById("pc-prot").value)||photoConfirmData.prot;
@@ -2349,10 +2378,11 @@ function closePhotoConfirm(){
 async function recalcPhotoName(){
   const name=(document.getElementById("pc-name").value||"").trim();
   if(!name) return;
-  const btn=document.getElementById("pc-recalc-btn");
+  if(!getApiKey()){alert("Primero configura tu API key de Gemini.");return;}
+  const btn=document.getElementById("pc-recalc-btn"), label=btn.textContent;
   btn.textContent="⏳…";btn.disabled=true;
   try{
-    const prompt=`Estima los valores nutricionales de una porción típica de "${name}". Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
+    const prompt=`Estima los valores nutricionales TOTALES de esta comida: "${name}". Si indica cantidades, úsalas; si no, asume una porción típica. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
     const data=await geminiCall({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:200,temperature:0.2,thinkingConfig:{thinkingBudget:0}}});
     let txt=(data.candidates&&data.candidates[0]&&data.candidates[0].content&&data.candidates[0].content.parts?data.candidates[0].content.parts.map(p=>p.text||"").join(""):"");
     txt=txt.replace(/```json/gi,"").replace(/```/g,"").trim();
@@ -2364,8 +2394,8 @@ async function recalcPhotoName(){
       if(!isNaN(prot)) document.getElementById("pc-prot").value=prot;
       if(o.calidad||o.quality) setPhotoConfirmQuality(normQuality(o.calidad||o.quality));
     }
-  }catch(e){}
-  btn.textContent="🔄 Recalcular";btn.disabled=false;
+  }catch(e){alert("Error calculando: "+e.message);}
+  btn.textContent=label;btn.disabled=false;
 }
 
 // ══════════════════════════════════════════════════════

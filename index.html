@@ -134,6 +134,9 @@ details[open] summary .chev{transform:rotate(90deg)}
   <!-- Modo: Plan Gym ↔ 🔥 Rutina Extrema -->
   <div id="mode-switch"></div>
 
+  <!-- 📋 Revisión de ayer + órdenes de hoy (entrenador) -->
+  <div id="day-review"></div>
+
   <!-- Calorie ring -->
   <div class="card" style="display:flex;align-items:center;gap:20px">
     <div style="position:relative;width:80px;height:80px;flex-shrink:0">
@@ -202,10 +205,17 @@ details[open] summary .chev{transform:rotate(90deg)}
   <!-- 🔥 Rutina Extrema: reglas (diario) -->
   <div id="extrema-rules"></div>
 
+  <!-- 🤤 Tengo hambre + 🍗 Mi cocina (lo ya cocinado) -->
+  <button onclick="openHungry()" style="width:100%;padding:13px;margin:10px 0 6px;border-radius:14px;background:linear-gradient(135deg,rgba(255,169,77,.18),rgba(255,140,0,.1));border:1px solid rgba(255,169,77,.35);color:#ffa94d;font-size:14.5px;font-weight:700">🤤 Tengo hambre — ¿qué como?</button>
+  <div id="kitchen-card" class="card" style="padding:12px 14px"></div>
+
   <!-- Meals actually logged -->
   <div class="section-label" style="margin-top:16px">Comidas registradas hoy</div>
   <div id="meals-list"></div>
-  <button onclick="openLog()" style="width:100%;padding:13px;margin-top:6px;background:rgba(99,255,180,.08);border:1px solid rgba(99,255,180,.2);border-radius:14px;color:#63ffb4;font-size:14px;font-weight:600">+ Registrar comida extra</button>
+  <div style="display:flex;gap:8px;margin-top:6px">
+    <button onclick="openLog()" style="flex:1;padding:13px;background:rgba(99,255,180,.08);border:1px solid rgba(99,255,180,.2);border-radius:14px;color:#63ffb4;font-size:14px;font-weight:600">+ Registrar comida extra</button>
+    <button onclick="setDrinks((todayLog.alcoholCount||0)+1)" style="padding:13px 14px;background:rgba(255,100,100,.08);border:1px solid rgba(255,100,100,.22);border-radius:14px;color:#ff9b9b;font-size:14px;font-weight:600">+ 🥃 Trago</button>
+  </div>
 
   <!-- Salud de hoy: suplementos adaptativos + medicamentos propios (Coach-E) -->
   <div class="section-label" style="margin-top:18px">💊 Salud de hoy · personalizado</div>
@@ -294,6 +304,11 @@ details[open] summary .chev{transform:rotate(90deg)}
   </div>
 </div>
 
+<!-- MODAL: Tengo hambre -->
+<div id="modal-hungry" class="modal-overlay" onclick="if(event.target===this)closeHungry()">
+  <div class="modal-box"><div id="hungry-body"></div></div>
+</div>
+
 <!-- MODAL: Peso -->
 <div id="modal-weight" class="modal-overlay" onclick="if(event.target===this)closeWeight()">
   <div class="modal-box">
@@ -380,7 +395,7 @@ details[open] summary .chev{transform:rotate(90deg)}
     </button>
 
     <div id="alcohol-input-section" style="display:none;background:rgba(255,255,255,.04);border-radius:14px;padding:14px;margin-bottom:8px">
-      <div style="font-size:13px;margin-bottom:10px">¿Cuántos tragos de whisky?</div>
+      <div style="font-size:13px;margin-bottom:10px">¿Cuántos tragos? <span style="color:#888;font-size:12px">(los de siempre; luego los subes o bajas con + / − en Hoy)</span></div>
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
         <button onclick="changeAlcCount(-1)" style="width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);font-size:18px;display:flex;align-items:center;justify-content:center">−</button>
         <span id="alc-count-display" style="font-size:24px;font-weight:800;min-width:30px;text-align:center">2</span>
@@ -453,7 +468,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 // PROFILE & CONSTANTS
 // ══════════════════════════════════════════════════════
 // PROFILE editable: arranca con estos valores por defecto y se sobreescribe con lo guardado.
-const APP_VERSION = "2026-12-17.2039"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
+const APP_VERSION = "2026-12-17.2244"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
 const PROFILE = Object.assign({
   name:"Rubiel", age:34, weight:83.4, height:180,
   startWeight:83.4, startDate:"2026-06-08",
@@ -1006,6 +1021,7 @@ document.addEventListener("DOMContentLoaded", function(){
   }
   setupPWA();
   if(isExtrema()&&!lsGet("extrema-since")) lsSet("extrema-since",todayKey()); // instalaciones previas
+  if(todayLog.alcoholCount>0&&todayLog.alcoholCal===todayLog.alcoholCount*65){todayLog.alcoholCal=todayLog.alcoholCount*drinkKcal();lsSet("log-"+todayKey(),todayLog);}
   checkForUpdate();
   // Al volver a la app (el teléfono la deja abierta en memoria), revisa si hay versión nueva.
   document.addEventListener("visibilitychange",function(){ if(!document.hidden){ checkForUpdate(); recalcPendingMeals(); } });
@@ -1451,6 +1467,9 @@ BALANCE SEMANAL: ${wk.closedDays===0?"Sin días cerrados aún esta semana.":`${w
 
 PROGRESO PESO: ${weights.length===0?"Sin pesajes aún.":`${weights.map(w=>w.date+":"+w.weight+"kg").join(", ")} | Cambio: ${wDiff>0?"+":""}${wDiff}kg`}
 
+MI COCINA (ya cocinado y listo, úsalo en tus sugerencias con gramos exactos): ${coachKitchenTxt()}
+AYER EN DETALLE: ${coachYesterdayTxt()}
+
 HISTORIAL 7 DÍAS: ${past.length===0?"Sin datos.":`Prom ${avgCal}kcal/día · Proteína prom ${avgProt}g/día · Alcohol: ${past.filter(l=>l.drankAlcohol).length} días · Gym: ${past.filter(l=>l.gymDone).length} días`}
 ${past.slice(0,5).map(l=>`${l.date}: ${l.totalCalories}kcal ${l.totalProtein}g-prot ${l.drankAlcohol?"🥃":""} ${l.gymDone?"🏋️":""}`).join(" | ")}
 
@@ -1472,7 +1491,7 @@ MEDICAMENTOS PROPIOS DEL USUARIO (✓=tomado hoy): ${MEDS.length?MEDS.map(m=>`${
 
 CONOCIMIENTO NUTRICIONAL:
 - Recomposición: proteína 2g/kg + déficit 300-500kcal + gym 3x/sem. Funciona para principiantes ("newbie gains").
-- Alcohol whisky: 1 medida ≈ 65kcal. Pausa quema de grasa 12-36h. Protocolo: quitar carbos esa noche, mañana caminata + retrasar primera comida.
+- Su trago de siempre: ${myDrink().desc} ≈ ${drinkKcal()} kcal (lo cuenta con + / − en Hoy). Pausa quema de grasa 12-36h. Protocolo: quitar carbos esa noche, mañana caminata + retrasar primera comida.
 - Café negro / té verde SIN azúcar = 0 kcal, NO rompen el ayuno; ayudan con energía y apetito en la mañana. Ayuno ~11pm→2:30pm (~15.5h), beneficioso.
 - Comida ligera nocturna (10-11pm) = caseína (yogur griego, requesón, claras), baja en carbohidratos: proteína lenta para el músculo de noche sin frenar la pérdida de grasa. Es opcional; saltarla = un poco más de déficit.
 - Alimentos clave: huevo entero, aguacate, yogur griego (caseína nocturna), salmón (omega-3), espinaca (magnesio), semillas calabaza (zinc), pollo/carne.
@@ -1485,11 +1504,13 @@ INSTRUCCIONES:
 1. Adapta siempre al log de hoy Y al historial.
 2. Breve y directo (máx 5 líneas salvo análisis de foto o plan del día).
 3. Cuando el usuario MUESTRE una foto de comida O DESCRIBA por texto algo que comió/va a comer (ej. "comí pollo con arroz", "me comí 2 huevos"), estima y añade al final exactamente: AUTO-LOG:nombre|calorias|proteina|calidad (números sin unidades; calidad = alta, media o baja según valor nutricional: alta=proteína magra+verduras/integral, baja=frito/azúcar/ultraprocesado). NO uses AUTO-LOG si solo pregunta o conversa sin haber comido algo concreto.
-4. Si dice "me levanté" (con o sin hora, ej. "me levanté 11"): muéstrale el plan completo del día (qué comer, qué ejercicio, metas) usando el HORARIO DE COMIDAS de arriba. Si dio una hora, esa es su hora REAL de despertar (no la actual) y las comidas ya se recolocaron desde ahí; confírmaselo.
+4. Si dice "me levanté" (con o sin hora, ej. "me levanté 11"): EMPIEZA con la REVISIÓN DE AYER como entrenador exigente pero cercano (usa AYER EN DETALLE): 1 línea de lo que hizo bien y 1-2 líneas de lo que falló con números (proteína vs meta, cuántas comidas fuertes —1 sola comida al día es un error grave para ganar músculo—, tragos, comer de madrugada, agua). Luego 2-3 ÓRDENES concretas para hoy con gramos y horas, usando lo que hay en MI COCINA. Después muéstrale el plan completo del día (qué comer, qué ejercicio, metas) usando el HORARIO DE COMIDAS de arriba. Si dio una hora, esa es su hora REAL de despertar (no la actual) y las comidas ya se recolocaron desde ahí; confírmaselo.
 5. ${isExtrema()?"Está en Rutina Extrema (sin gym): NO marques urgencias por gym; anímalo a la caminata o la rutina en casa de hoy sin presión.":"Si lleva 3+ días sin gym: marca como urgente e indica qué ejercicios priorizar."}
 6. Si modifica plan: recalcula déficit y di cómo recuperarlo.
 7. SALUD (actúa como asesor de salud): cuando venga al caso (al despertar, tras alcohol, si falta proteína, antes del gym o de noche), RECONOCE lo que ya marcó hecho (✓) y sugiere SOLO lo pendiente (⬜) — 1-2 suplementos/hábitos SEGUROS del PLAN DE SALUD de hoy con el porqué en 1 línea; recuérdale que son opcionales. NUNCA recetes medicamentos con receta; si menciona un medicamento suyo, ayúdale solo a recordarlo y, ante dudas médicas, dile que consulte a su médico.
-8. Habla en español siempre.`;
+8. Habla en español siempre.
+9. TENGO HAMBRE: dale 1-2 opciones concretas YA con gramos usando MI COCINA (si está vacía, con huevo/atún/pollo), que quepan en lo que le queda hoy sin comerse sus comidas pendientes. Si es de madrugada (0-5am), solo proteína ligera + verdura: nada de refresco, pan ni cucharadas de mantequilla de maní. Si ha tomado, proteína primero y una sola porción de carne asada.
+10. ERES SU ENTRENADOR, no una libreta: si ves que come 1 sola comida, que la proteína queda corta varios días, o que el trago se repite, díselo claro con el número y la corrección concreta. Él no busca ser fitness: busca verse bien con ropa y bajar la barriga inflada; no pasar hambre, comer bien.`;
 }
 
 // ══════════════════════════════════════════════════════
@@ -1720,7 +1741,9 @@ function updateTodayUI(){
 
   // Meals
   const list=document.getElementById("meals-list");
-  if(todayLog.meals.length===0){
+  const drinksRow=(todayLog.alcoholCount||0)>0?drinksHtml():"";
+  if(todayLog.meals.length===0&&drinksRow){ list.innerHTML=drinksRow; }
+  else if(todayLog.meals.length===0){
     list.innerHTML=`<div style="padding:18px;text-align:center;border-radius:14px;background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.08);color:#555;font-size:13px">Sin comidas registradas. Sube una foto 📷 o usa el botón +.</div>`;
   } else {
     const qc={alta:0,media:0,baja:0};
@@ -1728,7 +1751,7 @@ function updateTodayUI(){
     const qSummary=`<div style="font-size:11px;color:#888;margin-bottom:8px">Calidad de hoy: 🟢 ${qc.alta} alta · 🟡 ${qc.media} media · 🔴 ${qc.baja} baja</div>`;
     const nPend=todayLog.meals.filter(m=>m.pending).length;
     const pendBanner=nPend?`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-radius:12px;background:rgba(255,169,77,.08);border:1px solid rgba(255,169,77,.3);font-size:12px;color:#ffa94d;margin-bottom:8px"><span>⚠️ ${nPend===1?"1 comida quedó":nPend+" comidas quedaron"} sin calcular (sin internet). Las calorías de hoy están incompletas; se calculan solas al volver la conexión.</span><button onclick="recalcPendingMeals(true)" style="flex-shrink:0;padding:6px 10px;border-radius:8px;background:rgba(255,169,77,.15);border:1px solid rgba(255,169,77,.35);color:#ffa94d;font-size:12px;font-weight:600">Calcular ya</button></div>`:"";
-    list.innerHTML=pendBanner+qSummary+todayLog.meals.map((m,i)=>`
+    list.innerHTML=drinksRow+pendBanner+qSummary+todayLog.meals.map((m,i)=>`
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;margin-bottom:6px">
         <div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:600">${escHtml(m.description)}</div><div style="font-size:11px;color:#888;margin-top:3px;display:flex;align-items:center;gap:6px">${m.time}${m.planId?" · del plan":""} ${m.pending?'<span style="color:#ffa94d;font-weight:600">⏳ sin calcular</span>':qualityChip(m.quality)}</div></div>
         <div style="text-align:right;flex-shrink:0"><div style="font-size:14px;font-weight:700;color:#ffa94d">${m.pending&&!m.calories?"?":m.calories} kcal</div><div style="font-size:11px;color:#63ffb4">${m.protein}g prot.</div></div>
@@ -1746,6 +1769,8 @@ function updateTodayUI(){
   renderExtremaMenu();
   renderHealth();
   renderNextMeal();
+  renderKitchen();
+  renderDayReview();
   scheduleMealReminders();
   updateHeaderSub();
 }
@@ -2449,6 +2474,7 @@ async function confirmPhotoMeal(){
   const cal=parseInt(document.getElementById("pc-cal").value)||photoConfirmData.cal;
   const prot=parseInt(document.getElementById("pc-prot").value)||photoConfirmData.prot;
   const id=photoConfirmData.id;
+  kitUseFromLog("pc");
   closePhotoConfirm();
   setPlanMeal(id, name, cal, prot, photoConfirmQuality);
 }
@@ -2988,6 +3014,39 @@ function modCardio(){
   setView("chat");
 }
 
+// Tu trago de siempre: licor (40%) ≈ 2.2 kcal/ml; refresco normal ≈ 0.42 kcal/ml (zero = 0).
+function myDrink(){ return lsGet("my-drink")||{ml:50,mix:0,desc:"50 ml de ron/whisky + 2 hielos + 100 ml cola zero"}; }
+function drinkKcal(){ const d=myDrink(); return Math.round(d.ml*2.2+d.mix*0.42); }
+function setDrinks(n){
+  n=Math.max(0,Math.min(20,n));
+  todayLog.alcoholCount=n; todayLog.drankAlcohol=n>0; todayLog.alcoholCal=n*drinkKcal();
+  lsSet("log-"+todayKey(),todayLog); updateTodayUI();
+}
+let drinkEdit=false;
+function saveMyDrink(){
+  const ml=parseFloat(document.getElementById("drink-ml").value)||0, mix=parseFloat(document.getElementById("drink-mix").value)||0;
+  const desc=(document.getElementById("drink-desc").value||"").trim()||`${ml} ml de licor`;
+  lsSet("my-drink",{ml,mix,desc}); drinkEdit=false; setDrinks(todayLog.alcoholCount||0);
+}
+function drinksHtml(){
+  const n=todayLog.alcoholCount||0, d=myDrink();
+  const btn='style="width:34px;height:30px;border-radius:9px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);font-size:16px;color:#ddd"';
+  return `<div class="card" style="padding:12px 14px;margin-bottom:6px;border-color:rgba(255,100,100,.2)">
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600">🥃 ${n} trago${n===1?"":"s"} <span style="color:#ffa94d">· ${n*drinkKcal()} kcal</span></div>
+        <div style="font-size:11px;color:#888;margin-top:2px">${escHtml(d.desc)} ≈ ${drinkKcal()} kcal c/u · <span onclick="drinkEdit=!drinkEdit;updateTodayUI()" style="color:#9fd0ff;cursor:pointer">✏️ cambiar</span></div></div>
+      <button onclick="setDrinks(${n-1})" ${btn}>−</button>
+      <span style="font-size:18px;font-weight:800;min-width:22px;text-align:center">${n}</span>
+      <button onclick="setDrinks(${n+1})" ${btn}>+</button>
+    </div>
+    ${drinkEdit?`<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
+      <input id="drink-desc" class="field-input" style="flex:1 1 100%;margin:0" value="${escHtml(d.desc)}" placeholder="Descripción">
+      <label style="flex:1;font-size:11px;color:#888">ml de licor (ron, whisky…)<input id="drink-ml" class="field-input" type="number" value="${d.ml}" style="margin:4px 0 0"></label>
+      <label style="flex:1;font-size:11px;color:#888">ml de refresco NORMAL (zero = 0)<input id="drink-mix" class="field-input" type="number" value="${d.mix}" style="margin:4px 0 0"></label>
+      <button onclick="saveMyDrink()" style="flex:1 1 100%;padding:9px;border-radius:10px;background:rgba(99,255,180,.1);border:1px solid rgba(99,255,180,.25);color:#63ffb4;font-size:13px;font-weight:600">Guardar mi trago</button></div>`:""}
+  </div>`;
+}
+
 function showAlcoholInput(){
   const s=document.getElementById("alcohol-input-section");
   s.style.display=s.style.display==="none"?"block":"none";
@@ -2995,14 +3054,14 @@ function showAlcoholInput(){
 function changeAlcCount(d){
   alcCount=Math.max(1,Math.min(10,alcCount+d));
   document.getElementById("alc-count-display").textContent=alcCount;
-  document.getElementById("alc-cal-preview").textContent=alcCount*65;
+  document.getElementById("alc-cal-preview").textContent=alcCount*drinkKcal();
 }
 function confirmAlcohol(){
-  const kcal=alcCount*65;
+  const kcal=alcCount*drinkKcal();
   todayLog.drankAlcohol=true;todayLog.alcoholCount=alcCount;todayLog.alcoholCal=kcal;
   lsSet("log-"+todayKey(),todayLog);
   closeModify();updateTodayUI();
-  renderMsg("assistant",`🥃 ${alcCount} trago(s) registrado(s) — ~${kcal} kcal.\n\nEso reduce tu presupuesto de hoy en ${kcal} kcal. Si te excedes hoy, el sistema reparte el exceso entre los próximos días de la semana para que igual cumplas tu meta.\n\nEsta noche: solo proteína y vegetales, sin carbohidratos.`,null,true);
+  renderMsg("assistant",`🥃 ${alcCount} trago(s) registrado(s) — ~${kcal} kcal (${myDrink().desc}). Si tomas otro, súmalo con ＋ en Hoy.\n\nEso reduce tu presupuesto de hoy en ${kcal} kcal. Si te excedes hoy, el sistema reparte el exceso entre los próximos días de la semana para que igual cumplas tu meta.\n\nEsta noche: solo proteína y vegetales, sin carbohidratos.`,null,true);
   setView("chat");
 }
 
@@ -3054,6 +3113,7 @@ function portionHtml(px){
       <button type="button" class="qbtn" data-s="cocido" onclick="setMeatCooked('${px}',true)" style="padding:7px;font-size:12px">Cocido</button>
     </div>
     <div id="${px}-meat-res" style="font-size:11.5px;color:#888;margin-top:6px;line-height:1.4">Ej: cocinaste 1 kg de pescado y comiste la mitad → escribe 500.</div>
+    <div id="${px}-kit-box"></div>
   </div>`;
 }
 function resetPortion(px){
@@ -3067,8 +3127,9 @@ function resetPortion(px){
     });
   }
   meatInfo[px]=null;meatManual[px]=false;plateBase[px]=null;plateRest[px]=null;clearTimeout(restTimer[px]);
+  riceOn[px]=false;kitFromCook[px]=true;
   document.getElementById(px+"-grams").value="";
-  setMeatCooked(px,false);autoMeatType(px,true);
+  setMeatCooked(px,false);autoMeatType(px,true);renderKitBox(px);
 }
 // Tipo de carne según la descripción (si no lo elegiste tú a mano).
 function autoMeatType(px,force){
@@ -3095,20 +3156,36 @@ function calcMeat(px){
   const f=PROT_FOODS[document.getElementById(px+"-meat").value];
   const q=parseFloat(String(document.getElementById(px+"-grams").value).replace(",","."));
   const res=document.getElementById(px+"-meat-res");
-  if(!(q>0)){
+  const rice=riceOn[px]&&kitchen().arroz>=1;
+  if(!(q>0)&&!rice){
     // Sin gramos: vuelve a los números del plato tal cual (foto / cálculo / a mano)
     if(meatInfo[px]&&plateBase[px]){pxEl(px,"cal").value=plateBase[px].cal??"";pxEl(px,"prot").value=plateBase[px].prot??"";}
     meatInfo[px]=null;plateRest[px]=null;clearTimeout(restTimer[px]);
     res.textContent="Ej: cocinaste 1 kg de pescado y comiste la mitad → escribe 500.";
+    renderKitBox(px);
     return;
   }
   if(!meatInfo[px]) plateBase[px]={cal:numOrNull(pxEl(px,"cal").value),prot:numOrNull(pxEl(px,"prot").value)};
-  let prot,kcal,txt;
-  if(f.unit){prot=f.v[0]*q;kcal=f.v[1]*q;txt=`${q} ${f.unit} (${f.n.toLowerCase()})`;}
+  let prot=0,kcal=0,txt="";
+  if(!(q>0)){}
+  else if(f.unit){prot=f.v[0]*q;kcal=f.v[1]*q;txt=`${q} ${f.unit} (${f.n.toLowerCase()})`;}
   else{const ck=meatCooked[px]&&!f.noState;prot=f.v[ck?2:0]*q/100;kcal=f.v[ck?3:1]*q/100;txt=`${q} g de ${f.n.toLowerCase()}${f.noState?"":(ck?" (peso cocido)":" (peso crudo)")}`;}
+  if(rice){const d=kitDef("arroz");prot+=d.prot;kcal+=d.kcal;txt=(txt?txt+" + ":"")+"1 porción de arroz cocido sin aceite";}
   meatInfo[px]={prot:Math.round(prot),kcal:Math.round(kcal),txt};
   fillMeatFields(px);
   scheduleRestCalc(px);
+  renderKitBox(px);
+}
+// Casillas bajo la carne: descontar de Mi cocina (marcada por defecto si lo tienes) y sumar 1 porción de tu arroz.
+const riceOn={log:false,pc:false}, kitFromCook={log:true,pc:true};
+function renderKitBox(px){
+  const box=document.getElementById(px+"-kit-box"); if(!box) return;
+  const st=kitchen(), k=document.getElementById(px+"-meat").value, q=parseFloat(String(document.getElementById(px+"-grams").value).replace(",","."));
+  const lab='style="display:flex;gap:8px;align-items:center;font-size:12px;color:#ddd;margin-top:8px;cursor:pointer"';
+  let h="";
+  if(q>0&&k!=="atun"&&st[k]>0) h+=`<label ${lab}><input type="checkbox" ${kitFromCook[px]?"checked":""} onchange="kitFromCook['${px}']=this.checked"> 🍗 Sale de mi cocina <span style="color:#888">(quedan ${kitQtyTxt(k,st[k])})</span></label>`;
+  if(st.arroz>=1||riceOn[px]) h+=`<label ${lab}><input type="checkbox" ${riceOn[px]?"checked":""} onchange="riceOn['${px}']=this.checked;calcMeat('${px}')"> 🍚 + 1 porción de mi arroz <span style="color:#888">(~${kitDef("arroz").kcal} kcal · quedan ${Math.round(st.arroz||0)})</span></label>`;
+  box.innerHTML=h;
 }
 // El resto del plato (arroz, frijoles…) no depende de los gramos: se pide a la IA UNA vez, sola,
 // al dejar de escribir. Cambiar gramos, crudo/cocido o el tipo ya no necesita recalcular.
@@ -3228,6 +3305,7 @@ async function saveMeal(){
   const prot=parseInt(document.getElementById("log-prot").value)||0;
   // Sin cálculo (sin internet o falló la IA): se guarda marcada ⏳ y recalcPendingMeals la completa al volver la red.
   const mi=meatInfo.log;
+  if(editingMealIdx===null) kitUseFromLog();
   const pend=(!cal&&!prot)||needsRestCalc("log")?{pending:true,...(mi?{pendMeat:{prot:mi.prot,kcal:mi.kcal,txt:mi.txt}}:{})}:{};
   const now=new Date(),time=now.getHours()+":"+(now.getMinutes()<10?"0":"")+now.getMinutes();
   if(editingMealIdx!==null && todayLog.meals[editingMealIdx]){
@@ -3254,6 +3332,263 @@ async function saveMeal(){
   document.getElementById("log-prot").value="";
   editingPlanId=null;editingMealIdx=null;
   closeLog();updateTodayUI();
+}
+
+// ══════════════════════════════════════════════════════
+// 🍗 MI COCINA: lo que ya está cocinado (stock que se descuenta al comer)
+// ══════════════════════════════════════════════════════
+// Carnes en gramos COCIDOS (si escribes el peso del paquete crudo se convierte solo), huevos y latas en unidades.
+// Valores por gramo cocido salen de PROT_FOODS; el atún es por lata (la de Rubiel: 26 g prot · 90 kcal).
+const KIT_KEYS=["pechuga","molleja","higado","muslo","res","cerdo","pescado","salmon","huevo","atun","arroz"];
+// Arroz: 1 vasito de olla arrocera (~180 ml) ≈ 150 g crudo ≈ 540 kcal · 10 g prot. Se guarda en porciones.
+const RICE_CUP={kcal:540,prot:10};
+function kitDef(k){
+  if(k==="arroz"){const m=(lsGet("kitchen-meta")||{}).arroz||{kcal:270,prot:5};return {n:"Arroz cocido (sin aceite)",unit:"porción",prot:m.prot,kcal:m.kcal};}
+  if(k==="atun") return {n:"Atún en lata",unit:"lata",prot:26,kcal:90};
+  if(k==="huevo") return {n:"Huevos",unit:"huevo",prot:6.3,kcal:72};
+  const f=PROT_FOODS[k]; return {n:f.n,unit:"g",prot:f.v[2]/100,kcal:f.v[3]/100,raw:f.v[0]/f.v[2]};
+}
+function kitchen(){ return lsGet("kitchen")||{}; }
+function saveKitchen(st){ Object.keys(st).forEach(k=>{if(!(st[k]>0)) delete st[k];}); lsSet("kitchen",st); }
+function kitQtyTxt(k,q){
+  const d=kitDef(k);
+  if(d.unit==="g") return q>=1000?(q/1000).toFixed(1).replace(".0","")+" kg cocido":Math.round(q)+" g cocido";
+  const n=Math.round(q), pl={huevo:"huevos",lata:"latas","porción":"porciones"};
+  return n+" "+(n===1?d.unit:pl[d.unit])+(k==="arroz"?` de ~${d.kcal} kcal`:"");
+}
+let kitOpen=false;
+function renderKitchen(){
+  const el=document.getElementById("kitchen-card"); if(!el) return;
+  const st=kitchen(), ks=KIT_KEYS.filter(k=>st[k]>0);
+  const unitOpts=k=>{const d=kitDef(k);if(k==="arroz") return [2,3,4,5,6].map(n=>`<option value="p${n}" ${n===4?"selected":""}>vasitos crudos → ${n} porciones</option>`).join("");return d.unit==="g"?`<option value="raw">g crudos (peso del paquete)</option><option value="cooked">g cocidos</option>`:d.unit==="huevo"?`<option value="u">huevos</option><option value="c30">cartones de 30</option>`:`<option value="u">latas</option>`;};
+  const sel=document.getElementById("kit-type")?.value||"pechuga";
+  el.innerHTML=`<div onclick="kitOpen=!kitOpen;renderKitchen()" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer">
+      <div style="font-size:13.5px;font-weight:700">🍗 Mi cocina <span style="font-weight:400;color:#888;font-size:12px">· ${ks.length?ks.map(k=>kitDef(k).n.split(" ")[0].toLowerCase()).join(", "):"vacía — anota lo que cocinaste"}</span></div>
+      <div style="color:#888;font-size:12px">${kitOpen?"▴":"▾"}</div></div>
+    ${kitOpen?`<div style="margin-top:10px">
+      ${ks.length?ks.map(k=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+        <div style="flex:1;font-size:13px">${kitDef(k).n}<div style="font-size:11px;color:#63ffb4">${kitQtyTxt(k,st[k])}</div></div>
+        <button onclick="kitStep('${k}',-1)" style="width:32px;height:28px;border-radius:8px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#ddd">−</button>
+        <button onclick="kitStep('${k}',1)" style="width:32px;height:28px;border-radius:8px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#ddd">+</button>
+        <button onclick="kitStep('${k}',0)" style="width:28px;height:28px;border-radius:8px;background:rgba(255,80,80,.1);border:1px solid rgba(255,80,80,.2);font-size:11px">✕</button></div>`).join(""):`<div style="font-size:12px;color:#888;margin-bottom:4px">Anota lo que dejaste cocinado (pollo, molleja, huevos duros, atún…). Así «Tengo hambre» y el coach te dicen qué comer con lo que ya tienes, y se descuenta solo al comer.</div>`}
+      <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+        <select id="kit-type" class="field-input" style="flex:1 1 140px;margin:0;padding:9px" onchange="renderKitchen()">${KIT_KEYS.map(k=>`<option value="${k}" ${k===sel?"selected":""}>${kitDef(k).n}</option>`).join("")}</select>
+        <input id="kit-qty" class="field-input" type="number" inputmode="decimal" placeholder="Cantidad" style="flex:0 1 90px;margin:0;padding:9px">
+        <select id="kit-unit" class="field-input" style="flex:1 1 150px;margin:0;padding:9px">${unitOpts(sel)}</select>
+        <button onclick="kitAdd()" style="flex:1 1 100%;padding:10px;border-radius:10px;background:rgba(99,255,180,.1);border:1px solid rgba(99,255,180,.25);color:#63ffb4;font-size:13px;font-weight:600">＋ Agregar a mi cocina</button>
+      </div>
+      <div style="font-size:11px;color:#666;margin-top:6px">Ej: 10 pechugas de 500 g → 5000 «g crudos». Arroz: vasitos de la olla (crudo) y en cuántas porciones lo partes. El hígado: máx 1-2 veces por semana.</div>
+    </div>`:""}`;
+}
+function kitAdd(){
+  const k=document.getElementById("kit-type").value, u=document.getElementById("kit-unit").value;
+  const q=parseFloat(String(document.getElementById("kit-qty").value).replace(",","."));
+  if(!(q>0)) return;
+  const d=kitDef(k), st=kitchen();
+  if(k==="arroz"){
+    const n=parseInt(u.slice(1))||4, old=st.arroz||0, od=kitDef("arroz"), meta=lsGet("kitchen-meta")||{};
+    meta.arroz={kcal:Math.round((old*od.kcal+q*RICE_CUP.kcal)/(old+n)),prot:Math.round((old*od.prot+q*RICE_CUP.prot)/(old+n))};
+    lsSet("kitchen-meta",meta); st.arroz=old+n; saveKitchen(st); renderKitchen();
+    showToast(`🍚 ${q} vasito${q===1?"":"s"} ≈ ${Math.round(q*RICE_CUP.kcal)} kcal → ${n} porciones de ~${meta.arroz.kcal} kcal`);
+    return;
+  }
+  const add=u==="raw"?q*d.raw:u==="c30"?q*30:q;
+  st[k]=(st[k]||0)+add; saveKitchen(st); renderKitchen();
+  showToast(`🍗 Agregado: ${kitQtyTxt(k,add)} de ${d.n.toLowerCase()}`);
+}
+function kitStep(k,dir){
+  const st=kitchen(), d=kitDef(k);
+  st[k]=dir===0?0:Math.max(0,(st[k]||0)+dir*(d.unit==="g"?100:1));
+  saveKitchen(st); renderKitchen();
+}
+// Descuenta del stock (items: [{k,q}] en g cocidos o unidades). Devuelve lo realmente descontado (para Deshacer).
+function kitUse(items){
+  const st=kitchen(), used=[];
+  items.forEach(({k,q})=>{ if(st[k]>0){ const u=Math.min(st[k],q); st[k]-=u; used.push({k,q:u}); } });
+  saveKitchen(st); return used;
+}
+function kitReturn(used){ const st=kitchen(); used.forEach(({k,q})=>{st[k]=(st[k]||0)+q;}); saveKitchen(st); }
+// Al registrar comida con gramos de carne/huevos: descuenta de la cocina si lo tienes ahí.
+function kitUseFromLog(px){
+  px=px||"log";
+  const k=document.getElementById(px+"-meat")?.value, q=parseFloat(String(document.getElementById(px+"-grams")?.value||"").replace(",","."));
+  if(!meatInfo[px]) return;
+  const items=[];
+  if(q>0&&kitFromCook[px]&&KIT_KEYS.includes(k)&&k!=="atun"&&kitchen()[k]>0){const d=kitDef(k);items.push({k,q:d.unit==="g"&&!meatCooked[px]?q*d.raw:q});}
+  if(riceOn[px]) items.push({k:"arroz",q:1});
+  if(items.length) kitUse(items);
+}
+
+// ══════════════════════════════════════════════════════
+// 🤤 TENGO HAMBRE: qué comer YA con lo que hay en tu cocina, según lo que te queda del día
+// ══════════════════════════════════════════════════════
+// Local (sin IA): instantáneo y funciona sin internet. Un toque registra la comida y descuenta la cocina.
+function nowHM(){const n=new Date();return n.getHours()+":"+(n.getMinutes()<10?"0":"")+n.getMinutes();}
+function nextPlanSlot(){
+  const pend=((dailyPlan&&dailyPlan.meals)||[]).filter(s=>!isMealDone(s.id)&&!isMealSkipped(s.id));
+  if(!pend.length) return null;
+  const dm=m=>m<DAY_CUTOFF_HOUR*60?m+1440:m, n=new Date(), nowMin=dm(n.getHours()*60+n.getMinutes());
+  const s=pend.find(x=>dm(toMin(x.time))>=nowMin-90)||pend[pend.length-1];
+  return {slot:s,diff:dm(toMin(s.time))-nowMin,pend};
+}
+function eatenRecently(word,days){
+  let n=0;
+  for(let b=0;b<days;b++){const d=new Date(todayKey()+"T12:00:00");d.setDate(d.getDate()-b);
+    const l=b===0?todayLog:lsGet("log-"+dateKey(d));(l&&l.meals||[]).forEach(m=>{if(new RegExp(word,"i").test(m.description))n++;});}
+  return n;
+}
+let _hungryOpts=[], _hungryUndo=null;
+function hungerOptions(){
+  const st=kitchen(), adj=getAdjustedPlan().adj||{};
+  const left=getTotalCalBudget()-todayLog.totalCalories, protLeft=Math.max(0,tgtProt()-todayLog.totalProtein);
+  const hr=new Date().getHours(), late=hr<DAY_CUTOFF_HOUR;
+  let np=nextPlanSlot();
+  // Tú decides qué es (hungryTarget): una comida fuerte del plan que se reemplaza, o merienda/extra. Sin elegir: se detecta por la hora.
+  const forced=hungryTarget&&hungryTarget!=="extra"&&np?np.pend.find(x=>x.id===hungryTarget):null;
+  if(forced) np={...np,slot:forced,diff:0};
+  const isMeal=forced?true:hungryTarget==="extra"?false:(!late&&np&&np.diff<=60&&np.slot.cal>=350); // comida fuerte del plan (aunque hoy quede más ligera por tragos/excesos)
+  const reserve=np?np.pend.filter(s=>!isMeal||s.id!==np.slot.id).reduce((a,s)=>a+(adj[s.id]?.cal??s.cal),0):0;
+  const goalK=isMeal?Math.max(250,adj[np.slot.id]?.cal??np.slot.cal):Math.max(120,Math.min(260,left-reserve));
+  const goalP=isMeal?Math.max(30,adj[np.slot.id]?.prot??np.slot.prot):Math.min(35,protLeft||25);
+  const meats=["pechuga","molleja","muslo","res","cerdo","pescado","salmon","higado"].filter(k=>st[k]>=80&&(k!=="higado"||eatenRecently("h[ií]gado",7)<2));
+  const has=k=>k==="huevo"?st.huevo>=1:k==="atun"?st.atun>=1:st[k]>=80;
+  const opts=[], mk=(items,extra)=>{
+    let kc=0,pr=0;items.forEach(({k,q})=>{const d=kitDef(k);kc+=d.kcal*q;pr+=d.prot*q;});
+    const parts=items.map(({k,q})=>{const d=kitDef(k);return k==="arroz"?`${q} porción de tu arroz (sin aceite)`:d.unit==="g"?`${q} g de ${d.n.toLowerCase()}`:k==="huevo"?`${q} huevo${q>1?"s":""} duro${q>1?"s":""}`:`${q} lata${q>1?"s":""} de atún`;});
+    (extra||[]).forEach(e=>{kc+=e.kcal;pr+=e.prot;parts.push(e.txt);});
+    opts.push({items,desc:parts.join(" + "),kcal:Math.round(kc),prot:Math.round(pr)});
+  };
+  const veg={txt:"verdura libre (col, pepino, tomate, limón)",kcal:25,prot:1};
+  if(isMeal){
+    const fat={txt:"¼ de aguacate o 1 cdta de aceite de oliva",kcal:80,prot:1};
+    const carbOk=goalK>=450&&!late, carb={txt:"1 puño de arroz, papa o plátano",kcal:150,prot:3};
+    meats.forEach(k=>{const d=kitDef(k);
+      let g=Math.round(Math.min(250,Math.max(120,goalP*0.85/d.prot))/10)*10; g=Math.min(g,Math.floor(st[k]/10)*10);
+      const myRice=carbOk&&st.arroz>=1, ex=[veg]; if(carbOk&&!myRice) ex.push(carb);
+      const items=[{k,q:g}]; if(myRice) items.push({k:"arroz",q:1}); if(has("huevo")&&d.kcal*g+(carbOk?175:25)+72<=goalK+60) items.push({k:"huevo",q:1});
+      // Si sobra espacio, grasa buena (hormonas, saciedad) en vez de dejar la comida corta.
+      const base=items.reduce((t,{k,q})=>t+kitDef(k).kcal*q,0)+ex.reduce((t,e)=>t+e.kcal,0);
+      if(goalK-base>=100) ex.push(fat);
+      mk(items,ex);});
+    if(st.huevo>=3&&has("atun")){const r=carbOk&&st.arroz>=1;mk([{k:"huevo",q:3},{k:"atun",q:1},...(r?[{k:"arroz",q:1}]:[])],carbOk?[veg,...(r?[]:[carb]),...(goalK-481>=100?[fat]:[])]:[veg]);}
+  } else {
+    if(has("atun")&&has("huevo")) mk([{k:"atun",q:1},{k:"huevo",q:1}],[veg]);
+    meats.filter(k=>k!=="higado").forEach(k=>mk([{k,q:100}],[veg]));
+    if(st.huevo>=2) mk([{k:"huevo",q:2}],[veg]);
+    if(has("atun")) mk([{k:"atun",q:1}],[veg]);
+  }
+  // Variedad: castiga lo que ya comiste hoy; ordena por cercanía a la meta y proteína.
+  const eatenToday=todayLog.meals.map(m=>m.description.toLowerCase()).join(" ");
+  opts.forEach(o=>{o.score=o.prot*3-Math.abs(o.kcal-goalK)/8-(o.items.some(({k})=>eatenToday.includes(kitDef(k).n.split(" ")[0].toLowerCase()))?25:0);});
+  opts.sort((a,b)=>b.score-a.score);
+  const fit=isMeal?opts:opts.filter(o=>o.kcal<=Math.max(goalK,140)+40);
+  return {opts:(fit.length?fit:opts.sort((a,b)=>a.kcal-b.kcal)).slice(0,3),isMeal,np,late,left,reserve,goalK};
+}
+let hungryTarget=null;
+function setHungryTarget(t){ hungryTarget=t; openHungry(true); }
+function openHungry(keep){
+  if(keep!==true) hungryTarget=null;
+  const h=hungerOptions(); _hungryOpts=h.opts;
+  const mains=((dailyPlan&&dailyPlan.meals)||[]).filter(s=>s.cal>=350&&!isMealDone(s.id)&&!isMealSkipped(s.id));
+  const cur=h.isMeal?h.np.slot.id:"extra";
+  const chip=(id,label)=>`<button type="button" onclick="setHungryTarget('${id}')" class="uchip" style="${cur===id?"background:rgba(99,255,180,.15);border-color:rgba(99,255,180,.45);color:#63ffb4;font-weight:700":""}">${label}</button>`;
+  const picker=`<div style="font-size:12px;color:#888;margin-bottom:6px">Esto es:</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${mains.map(s=>chip(s.id,`🍽️ ${s.name.replace(/^[^\s]+\s/,"")} · ${fmt12(s.time)}`)).join("")}${chip("extra","🥚 Merienda / extra")}</div>`;
+  const st=kitchen(), empty=!KIT_KEYS.some(k=>st[k]>0);
+  let head;
+  if(h.isMeal) head=`Reemplaza tu <b>${h.np.slot.name.replace(/^[^\s]+\s/,"")}</b> del plan (queda ✅ con esto). Meta de esta comida ~${h.goalK} kcal.`;
+  else if(h.late) head=`🌙 Hambre de madrugada: <b>proteína sí, refresco/pan/mantequilla de maní no</b>. Esto te quita el hambre sin romper el día.`;
+  else if(h.left-h.reserve<120) head=`Estás justo en tu meta (te quedan ${Math.max(0,h.left)} kcal${h.reserve?` y ${h.reserve} ya están reservadas para tus comidas pendientes`:""}). Si de verdad es hambre, lo más ligero y que más llena:`;
+  else head=`Merienda de proteína (~${h.goalK} kcal) que no te quita espacio para ${h.np?"tu próxima comida":"la noche"}.`;
+  if(todayLog.drankAlcohol&&!h.isMeal) head+=`<div style="margin-top:6px;color:#ffa94d">🥃 Con tragos encima: proteína primero. Si hay carne asada, 1 porción (~150 g) y sin repetir.</div>`;
+  document.getElementById("hungry-body").innerHTML=`<div style="font-size:17px;font-weight:700;margin-bottom:6px">🤤 ¿Qué como?</div>
+    ${picker}<div style="font-size:13px;color:#bbb;line-height:1.45;margin-bottom:12px">${head}</div>
+    ${empty?`<div style="padding:12px;border-radius:12px;background:rgba(255,169,77,.08);border:1px solid rgba(255,169,77,.3);font-size:13px;color:#ffa94d;margin-bottom:10px">Tu cocina está vacía. Anota lo que tienes cocinado en <b>🍗 Mi cocina</b> (en Hoy) y aquí te armo opciones exactas. Mientras: 1 lata de atún + 1 huevo duro (~160 kcal, 32 g prot.) es la merienda perfecta.</div>`:""}
+    ${_hungryOpts.map((o,i)=>`<div class="card" style="padding:12px 14px;margin-bottom:8px">
+      <div style="font-size:13.5px;font-weight:600;line-height:1.4">${escHtml(o.desc)}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+        <div style="font-size:12px"><span style="color:#ffa94d;font-weight:700">${o.kcal} kcal</span> · <span style="color:#63ffb4;font-weight:700">${o.prot} g prot.</span></div>
+        <button onclick="eatHungry(${i})" style="padding:8px 14px;border-radius:10px;background:rgba(99,255,180,.12);border:1px solid rgba(99,255,180,.3);color:#63ffb4;font-size:13px;font-weight:700">✓ Comer esto</button>
+      </div></div>`).join("")}
+    ${!empty&&!_hungryOpts.length?`<div style="font-size:13px;color:#888">No queda suficiente en tu cocina para una porción. Toca 🍗 Mi cocina para actualizarla.</div>`:""}
+    <button onclick="closeHungry();setView('chat');setInput('Tengo hambre');sendMsg()" style="width:100%;padding:11px;margin-top:4px;border-radius:12px;background:none;border:1px dashed rgba(255,255,255,.15);color:#9fd0ff;font-size:12.5px">💬 Preguntarle al coach otra opción</button>`;
+  document.getElementById("modal-hungry").classList.add("open");
+}
+function closeHungry(){ document.getElementById("modal-hungry").classList.remove("open"); }
+function eatHungry(i){
+  const o=_hungryOpts[i]; if(!o) return;
+  const h=hungerOptions();
+  const meal={time:nowHM(),description:o.desc,calories:o.kcal,protein:o.prot,quality:"alta"};
+  if(h.isMeal&&h.np) meal.planId=h.np.slot.id;
+  todayLog.meals.push(meal); todayLog.totalCalories+=meal.calories; todayLog.totalProtein+=meal.protein;
+  lsSet("log-"+todayKey(),todayLog);
+  _hungryUndo={meal,used:kitUse(o.items)};
+  closeHungry(); updateTodayUI();
+  showToast(`✅ Registrado: ${meal.calories} kcal · ${meal.protein} g prot. Se descontó de tu cocina.`,"undoHungry()");
+}
+function undoHungry(){
+  if(!_hungryUndo) return;
+  const {meal,used}=_hungryUndo, i=todayLog.meals.indexOf(meal);
+  if(i>=0){todayLog.meals.splice(i,1);todayLog.totalCalories-=meal.calories;todayLog.totalProtein-=meal.protein;lsSet("log-"+todayKey(),todayLog);}
+  kitReturn(used); _hungryUndo=null; updateTodayUI(); hideToast();
+}
+
+// ══════════════════════════════════════════════════════
+// 📋 REVISIÓN DE AYER + ÓRDENES DE HOY (el entrenador revisa lo anotado y corrige)
+// ══════════════════════════════════════════════════════
+function yesterdayKey(){const d=new Date(todayKey()+"T12:00:00");d.setDate(d.getDate()-1);return dateKey(d);}
+function dayReview(){
+  const y=lsGet("log-"+yesterdayKey());
+  if(!y||!y.meals||!y.meals.length) return null;
+  const tp=tgtProt(), budget=tgtCal()+(y.gymDone?300:0)+(y.cardioDone?150:0);
+  const nMeals=y.meals.length, mains=y.meals.filter(m=>m.calories>=350).length;
+  const late=y.meals.filter(m=>{const h=parseInt(m.time);return h>=0&&h<DAY_CUTOFF_HOUR;});
+  const pPct=y.totalProtein/tp, cal=y.totalCalories+(y.alcoholCal||0);
+  const good=[], bad=[], todo=[];
+  if(pPct>=0.9) good.push(`Proteína ${y.totalProtein}/${tp} g`); else bad.push(`Proteína ${y.totalProtein}/${tp} g (${Math.round(pPct*100)}%)${pPct<0.7?" — así el cuerpo pierde músculo":""}`);
+  if(mains<=1) bad.push(`Solo ${mains||nMeals} comida${(mains||nMeals)===1?"":"s"} fuerte${(mains||nMeals)===1?"":"s"}`); else good.push(`${mains} comidas fuertes`);
+  if(cal>budget+150) bad.push(`${cal} kcal de ${budget} (+${cal-budget})`);
+  else if(cal<budget*0.6) bad.push(`Comiste muy poco: ${cal} de ${budget} kcal`);
+  else good.push(`Calorías ${cal}/${budget}`);
+  if(y.drankAlcohol) bad.push(`🥃 ${y.alcoholCount||"?"} trago${y.alcoholCount===1?"":"s"} (~${y.alcoholCal||0} kcal)`);
+  if(late.length) bad.push(`Comiste de madrugada: ${late.map(m=>m.description).join(", ").slice(0,60)}`);
+  if(y.gymDone||y.cardioDone) good.push(y.gymDone?"Gym ✓":"Caminata ✓");
+  if((y.water||0)<WATER_GOAL*0.6) bad.push(`Agua ${y.water||0}/${WATER_GOAL} vasos`);
+  // Órdenes de hoy (máx 3, por prioridad)
+  const st=kitchen(), meat=["pechuga","molleja","muslo","res","pescado"].find(k=>st[k]>=150);
+  const mainSlots=((dailyPlan&&dailyPlan.meals)||[]).filter(s=>s.cal>=350);
+  if(pPct<0.9) todo.push(`Primera comida con ${Math.round(tp*0.45)} g de proteína${meat?` (ej. ${Math.round(tp*0.45/kitDef(meat).prot/10)*10} g de ${kitDef(meat).n.toLowerCase()} de tu cocina)`:" (ej. 200 g de pollo o 3 huevos + 1 atún)"}.`);
+  if(mains<=1&&mainSlots.length>=2) todo.push(`Haz tus ${mainSlots.length} comidas: ${mainSlots.map(s=>fmt12(s.time)).join(" y ")}. Pon alarma si hace falta.`);
+  if(y.drankAlcohol) todo.push(`Hoy sin trago y +2 vasos de agua: el cuerpo está desinflamando.`);
+  if(late.length) todo.push(`Si te da hambre de madrugada, toca 🤤 Tengo hambre: atún o huevo, no refresco ni pan.`);
+  if(cal>budget+150) todo.push(`Sin picar fuera de las comidas: el exceso de ayer ya se descuenta solo del balance semanal.`);
+  if((y.water||0)<WATER_GOAL*0.6) todo.push(`Agua: ${WATER_GOAL} vasos (lleva una botella contigo).`);
+  if(!todo.length) todo.push(`Ayer fue un buen día. Repite exactamente lo mismo hoy.`);
+  return {good,bad,todo:todo.slice(0,3)};
+}
+function renderDayReview(){
+  const el=document.getElementById("day-review"); if(!el) return;
+  const r=dayReview();
+  if(!r||lsGet("review-seen-"+todayKey())){el.innerHTML="";return;}
+  el.innerHTML=`<div class="card" style="border-color:rgba(159,208,255,.25);background:rgba(159,208,255,.05)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div style="font-size:14px;font-weight:700;color:#9fd0ff">📋 Revisión de ayer</div>
+      <button onclick="lsSet('review-seen-'+todayKey(),true);renderDayReview()" style="font-size:11px;color:#888;background:none">Entendido ✕</button></div>
+    ${r.good.length?`<div style="font-size:12.5px;color:#63ffb4;margin-bottom:4px">✅ ${r.good.join(" · ")}</div>`:""}
+    ${r.bad.map(b=>`<div style="font-size:12.5px;color:#ff9b9b;margin-bottom:3px">❌ ${escHtml(b)}</div>`).join("")}
+    <div style="font-size:12px;font-weight:700;color:#ddd;margin:10px 0 4px">🎯 Hoy haz esto:</div>
+    ${r.todo.map((t,i)=>`<div style="font-size:12.5px;color:#ddd;line-height:1.45;margin-bottom:3px">${i+1}. ${escHtml(t)}</div>`).join("")}
+    <button onclick="setView('chat');setInput('Me levanté 🌅');sendMsg()" style="width:100%;margin-top:10px;padding:9px;border-radius:10px;background:rgba(159,208,255,.1);border:1px solid rgba(159,208,255,.25);color:#9fd0ff;font-size:12.5px;font-weight:600">💬 Plan completo del día con el coach</button>
+  </div>`;
+}
+// Texto para el coach (IA): cocina + detalle de ayer.
+function coachKitchenTxt(){
+  const st=kitchen(), ks=KIT_KEYS.filter(k=>st[k]>0);
+  return ks.length?ks.map(k=>`${kitDef(k).n}: ${kitQtyTxt(k,st[k])}`).join(" · "):"vacía (no ha anotado nada cocinado)";
+}
+function coachYesterdayTxt(){
+  const y=lsGet("log-"+yesterdayKey());
+  if(!y||!y.meals||!y.meals.length) return "Sin registros.";
+  return `${y.meals.map(m=>`${m.time} ${m.description} (${m.calories}kcal, ${m.protein}g)`).join("; ")} | TOTAL ${y.totalCalories}kcal · ${y.totalProtein}g proteína${y.drankAlcohol?` · 🥃 ${y.alcoholCount} tragos ~${y.alcoholCal}kcal`:""} · ${y.gymDone?"gym ✓":y.cardioDone?"caminata ✓":"sin ejercicio"} · agua ${y.water||0}/${WATER_GOAL}`;
 }
 
 // ══════════════════════════════════════════════════════

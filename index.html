@@ -271,6 +271,7 @@ details[open] summary .chev{transform:rotate(90deg)}
     <div id="log-title" style="font-size:17px;font-weight:700;margin-bottom:4px">Registrar comida</div>
     <div class="field-label">Descripción</div>
     <input class="field-input" id="log-desc" placeholder="Ej: 5 galletas de sal con leche condensada">
+    <div id="log-offline" style="display:none;margin-top:6px;padding:8px 12px;border-radius:10px;background:rgba(255,169,77,.08);border:1px solid rgba(255,169,77,.3);font-size:12px;color:#ffa94d">📴 Sin conexión: guárdala igual. Queda marcada ⏳ y la calculo sola cuando vuelva internet.</div>
     <button id="log-calc-btn" onclick="calcLogMeal()" style="width:100%;padding:11px;margin-top:6px;border-radius:12px;background:rgba(99,255,180,.1);border:1px solid rgba(99,255,180,.25);color:#63ffb4;font-size:13px;font-weight:600">🧮 Calcular calorías y proteína</button>
     <div id="log-portion"></div>
     <div class="field-label">Calorías aprox.</div>
@@ -446,7 +447,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 // PROFILE & CONSTANTS
 // ══════════════════════════════════════════════════════
 // PROFILE editable: arranca con estos valores por defecto y se sobreescribe con lo guardado.
-const APP_VERSION = "2026-11-17.2004"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
+const APP_VERSION = "2026-12-17.2009"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
 const PROFILE = Object.assign({
   name:"Rubiel", age:34, weight:83.4, height:180,
   startWeight:83.4, startDate:"2026-06-08",
@@ -1001,9 +1002,11 @@ document.addEventListener("DOMContentLoaded", function(){
   if(isExtrema()&&!lsGet("extrema-since")) lsSet("extrema-since",todayKey()); // instalaciones previas
   checkForUpdate();
   // Al volver a la app (el teléfono la deja abierta en memoria), revisa si hay versión nueva.
-  document.addEventListener("visibilitychange",function(){ if(!document.hidden) checkForUpdate(); });
+  document.addEventListener("visibilitychange",function(){ if(!document.hidden){ checkForUpdate(); recalcPendingMeals(); } });
+  window.addEventListener("online",function(){ recalcPendingMeals(); });
   updateTodayUI();
   updateProgressUI();
+  recalcPendingMeals();
   // Avisa si se recuperó algún gym perdido (una sola vez, el primer arranque tras el fallo).
   if(_recovered&&_recovered.length){
     const hoy=_recovered.some(m=>dateKey(m.to)===todayKey());
@@ -1122,6 +1125,8 @@ function setupPWA(){
     if(!link){link=document.createElement("link");link.rel="manifest";document.head.appendChild(link);}
     link.href=url;
   }catch(e){}
+  // Guarda una copia de la app para poder abrirla sin internet (siempre intenta la red primero).
+  if("serviceWorker" in navigator&&location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
 
 function installApp(){
@@ -1444,7 +1449,7 @@ HISTORIAL 7 DÍAS: ${past.length===0?"Sin datos.":`Prom ${avgCal}kcal/día · Pr
 ${past.slice(0,5).map(l=>`${l.date}: ${l.totalCalories}kcal ${l.totalProtein}g-prot ${l.drankAlcohol?"🥃":""} ${l.gymDone?"🏋️":""}`).join(" | ")}
 
 HOY (${todayKey()}): ${workout.emoji} Workout: ${workout.name} | ${todayLog.gymDone?"✅ GYM HECHO":todayLog.gymSkipped?"❌ Gym saltado (se reprograma mañana)":"⏳ Gym pendiente"}${isExtrema()?"":` | Rutinas de gym que le quedan esta semana: ${gymPending().join(", ")||"ninguna (hizo las 5)"}. Puede elegir cualquiera de ellas en la tarjeta de ejercicio (▾), también en un día de caminata; cada lunes vuelven las 5.`}
-${todayLog.meals.length>0?`Comidas: ${todayLog.meals.map(m=>`${m.time} ${m.description}(${m.calories}kcal,${m.protein}g)`).join("; ")}`:"Sin comidas aún"}
+${todayLog.meals.length>0?`Comidas: ${todayLog.meals.map(m=>`${m.time} ${m.description}(${m.pending?"SIN CALCULAR aún, registrada sin internet":`${m.calories}kcal,${m.protein}g`})`).join("; ")}`:"Sin comidas aún"}
 HORARIO DE COMIDAS HOY (horas reales del plan): ${(dailyPlan&&dailyPlan.meals||[]).map(m=>`${m.time} ${m.name.replace(/^[^\s]+\s/,'')}`).join(" | ")}
 ${(todayLog.skippedMeals&&todayLog.skippedMeals.length)?`COMIDAS SALTADAS HOY (el usuario decidió NO comerlas): ${todayLog.skippedMeals.map(id=>{const s=(dailyPlan&&dailyPlan.meals||[]).find(x=>x.id===id);return s?s.time+" "+s.name.replace(/^[^\s]+\s/,''):id;}).join(", ")}. Su proteína ya se repartió en las comidas que quedan; las calorías se dejaron caer como déficit del día. No le insistas en recuperarlas salvo que pregunte.`:""}
 ${lsGet("plan-times-"+todayKey())?`⏰ El usuario recolocó su día (se levantó tarde o usó "Me acabo de levantar"): las horas de arriba YA están recalculadas. Usa ESAS horas, no las de la rutina por defecto.`:""}
@@ -1715,10 +1720,12 @@ function updateTodayUI(){
     const qc={alta:0,media:0,baja:0};
     todayLog.meals.forEach(m=>{qc[m.quality||"media"]++;});
     const qSummary=`<div style="font-size:11px;color:#888;margin-bottom:8px">Calidad de hoy: 🟢 ${qc.alta} alta · 🟡 ${qc.media} media · 🔴 ${qc.baja} baja</div>`;
-    list.innerHTML=qSummary+todayLog.meals.map((m,i)=>`
+    const nPend=todayLog.meals.filter(m=>m.pending).length;
+    const pendBanner=nPend?`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-radius:12px;background:rgba(255,169,77,.08);border:1px solid rgba(255,169,77,.3);font-size:12px;color:#ffa94d;margin-bottom:8px"><span>⚠️ ${nPend===1?"1 comida quedó":nPend+" comidas quedaron"} sin calcular (sin internet). Las calorías de hoy están incompletas; se calculan solas al volver la conexión.</span><button onclick="recalcPendingMeals(true)" style="flex-shrink:0;padding:6px 10px;border-radius:8px;background:rgba(255,169,77,.15);border:1px solid rgba(255,169,77,.35);color:#ffa94d;font-size:12px;font-weight:600">Calcular ya</button></div>`:"";
+    list.innerHTML=pendBanner+qSummary+todayLog.meals.map((m,i)=>`
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;margin-bottom:6px">
-        <div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:600">${escHtml(m.description)}</div><div style="font-size:11px;color:#888;margin-top:3px;display:flex;align-items:center;gap:6px">${m.time}${m.planId?" · del plan":""} ${qualityChip(m.quality)}</div></div>
-        <div style="text-align:right;flex-shrink:0"><div style="font-size:14px;font-weight:700;color:#ffa94d">${m.calories} kcal</div><div style="font-size:11px;color:#63ffb4">${m.protein}g prot.</div></div>
+        <div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:600">${escHtml(m.description)}</div><div style="font-size:11px;color:#888;margin-top:3px;display:flex;align-items:center;gap:6px">${m.time}${m.planId?" · del plan":""} ${m.pending?'<span style="color:#ffa94d;font-weight:600">⏳ sin calcular</span>':qualityChip(m.quality)}</div></div>
+        <div style="text-align:right;flex-shrink:0"><div style="font-size:14px;font-weight:700;color:#ffa94d">${m.pending&&!m.calories?"?":m.calories} kcal</div><div style="font-size:11px;color:#63ffb4">${m.protein}g prot.</div></div>
         <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0">
           <button onclick="editMeal(${i})" style="font-size:14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:8px;width:30px;height:28px">✏️</button>
           <button onclick="deleteMeal(${i})" style="font-size:13px;background:rgba(255,80,80,.12);border:1px solid rgba(255,80,80,.25);border-radius:8px;width:30px;height:28px">🗑️</button>
@@ -3101,7 +3108,7 @@ function calcMeat(px){
 // al dejar de escribir. Cambiar gramos, crudo/cocido o el tipo ya no necesita recalcular.
 function scheduleRestCalc(px){
   clearTimeout(restTimer[px]);
-  if(!meatInfo[px]||plateRest[px]||!(pxEl(px,"desc").value||"").trim()||!getApiKey()) return;
+  if(!meatInfo[px]||plateRest[px]||!(pxEl(px,"desc").value||"").trim()||!getApiKey()||!navigator.onLine) return;
   restTimer[px]=setTimeout(()=>{
     if(meatInfo[px]&&!plateRest[px]) (px==="log"?calcLogMeal():recalcPhotoName());
   },1200);
@@ -3150,6 +3157,7 @@ async function calcLogMeal(){
   const desc=(document.getElementById("log-desc").value||"").trim();
   if(!desc){alert("Escribe primero qué comiste.");return;}
   if(!getApiKey()){alert("Primero configura tu API key de Gemini.");return;}
+  if(!navigator.onLine){alert("Sin conexión. Guarda la comida así: queda marcada ⏳ y la calculo sola cuando vuelva internet.");return;}
   const btn=document.getElementById("log-calc-btn");
   btn.textContent="⏳ Calculando…";btn.disabled=true;
   try{
@@ -3178,6 +3186,7 @@ function openLog(){
   document.getElementById("log-prot").value="";
   setLogQuality("media");
   resetPortion("log");
+  document.getElementById("log-offline").style.display=navigator.onLine?"none":"block";
   document.getElementById("modal-log").classList.add("open");
   document.getElementById("log-desc").focus();
 }
@@ -3192,6 +3201,7 @@ function editMeal(idx){
   document.getElementById("log-prot").value=m.protein;
   setLogQuality(m.quality||"media");
   resetPortion("log");
+  document.getElementById("log-offline").style.display=navigator.onLine?"none":"block";
   document.getElementById("modal-log").classList.add("open");
 }
 
@@ -3205,16 +3215,19 @@ function deleteMeal(idx){
 
 async function saveMeal(){
   if(!document.getElementById("log-desc").value.trim())return;
-  if(needsRestCalc("log")) await calcLogMeal();
+  if(needsRestCalc("log")&&navigator.onLine) await calcLogMeal();
   const desc=descWithMeat("log",document.getElementById("log-desc").value.trim());
   const cal=parseInt(document.getElementById("log-cal").value)||0;
   const prot=parseInt(document.getElementById("log-prot").value)||0;
+  // Sin cálculo (sin internet o falló la IA): se guarda marcada ⏳ y recalcPendingMeals la completa al volver la red.
+  const mi=meatInfo.log;
+  const pend=(!cal&&!prot)||needsRestCalc("log")?{pending:true,...(mi?{pendMeat:{prot:mi.prot,kcal:mi.kcal,txt:mi.txt}}:{})}:{};
   const now=new Date(),time=now.getHours()+":"+(now.getMinutes()<10?"0":"")+now.getMinutes();
   if(editingMealIdx!==null && todayLog.meals[editingMealIdx]){
     // Editar una comida existente (conserva su hora y planId)
     const old=todayLog.meals[editingMealIdx];
     todayLog.totalCalories-=old.calories;todayLog.totalProtein-=old.protein;
-    todayLog.meals[editingMealIdx]={time:old.time,description:desc,calories:cal,protein:prot,planId:old.planId,quality:logQuality};
+    todayLog.meals[editingMealIdx]={time:old.time,description:desc,calories:cal,protein:prot,planId:old.planId,quality:logQuality,...pend};
   } else if(editingPlanId){
     // Ajustar un slot del plan: reemplaza el registro previo de ese slot
     const idx=todayLog.meals.findIndex(m=>m.planId===editingPlanId);
@@ -3223,9 +3236,9 @@ async function saveMeal(){
       todayLog.totalCalories-=old.calories;todayLog.totalProtein-=old.protein;
       todayLog.meals.splice(idx,1);
     }
-    todayLog.meals.push({time,description:desc,calories:cal,protein:prot,planId:editingPlanId,quality:logQuality});
+    todayLog.meals.push({time,description:desc,calories:cal,protein:prot,planId:editingPlanId,quality:logQuality,...pend});
   } else {
-    todayLog.meals.push({time,description:desc,calories:cal,protein:prot,quality:logQuality});
+    todayLog.meals.push({time,description:desc,calories:cal,protein:prot,quality:logQuality,...pend});
   }
   todayLog.totalCalories+=cal;todayLog.totalProtein+=prot;
   lsSet("log-"+todayKey(),todayLog);
@@ -3234,6 +3247,53 @@ async function saveMeal(){
   document.getElementById("log-prot").value="";
   editingPlanId=null;editingMealIdx=null;
   closeLog();updateTodayUI();
+}
+
+// ══════════════════════════════════════════════════════
+// COMIDAS SIN CALCULAR (registradas sin internet)
+// ══════════════════════════════════════════════════════
+// Se calculan solas al volver la conexión (evento "online", al abrir o volver a la app).
+// Una pasada secuencial; si Gemini falla se corta y se reintenta en el próximo disparo, nunca en bucle.
+let _pendBusy=false;
+async function aiMealEstimate(m){
+  const pm=m.pendMeat;
+  const prompt=pm
+    ?`Comida: "${m.description}". Ya calculé aparte ${pm.txt} (${pm.prot} g de proteína, ${pm.kcal} kcal). Estima SOLO el resto del plato (arroz, frijoles, pan, aceite, salsas, bebidas), SIN contar esa carne. Si no hay nada más, pon 0. Evalúa la calidad del plato completo. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`
+    :`Estima los valores nutricionales de esta comida/snack: "${m.description}". Considera las cantidades mencionadas. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
+  const data=await geminiCall({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:200,temperature:0.2,thinkingConfig:{thinkingBudget:0}}});
+  const txt=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").replace(/```json/gi,"").replace(/```/g,"");
+  const jm=txt.match(/\{[\s\S]*\}/);
+  if(!jm) throw new Error("la IA no devolvió datos");
+  const o=JSON.parse(jm[0]);
+  const cal=parseInt(o.calorias??o.calories??o.cal), prot=parseInt(o.proteina??o.protein??o.prot);
+  if(isNaN(cal)) throw new Error("la IA no devolvió calorías");
+  return {cal:cal+(pm?pm.kcal:0),prot:(isNaN(prot)?0:prot)+(pm?pm.prot:0),quality:normQuality(o.calidad||o.quality)};
+}
+async function recalcPendingMeals(manual){
+  if(_pendBusy||!getApiKey()) return;
+  if(!navigator.onLine){ if(manual) alert("Sigues sin conexión. Las calculo solas cuando vuelva internet."); return; }
+  _pendBusy=true;
+  const done=[];
+  try{
+    for(let back=0;back<3;back++){ // hoy y los 2 días anteriores (por si la red volvió pasada la medianoche)
+      const d=new Date(todayKey()+"T12:00:00"); d.setDate(d.getDate()-back);
+      const k=dateKey(d), log=back===0?todayLog:lsGet("log-"+k);
+      if(!log||!log.meals) continue;
+      for(const m of log.meals){
+        if(!m.pending) continue;
+        const r=await aiMealEstimate(m);
+        log.totalCalories+=r.cal-m.calories; log.totalProtein+=r.prot-m.protein;
+        m.calories=r.cal; m.protein=r.prot; m.quality=r.quality;
+        delete m.pending; delete m.pendMeat;
+        lsSet("log-"+k,log); done.push(m);
+      }
+    }
+  }catch(e){ if(manual) alert("No pude calcular ahora: "+e.message); }
+  _pendBusy=false;
+  if(done.length){
+    updateTodayUI();
+    renderMsg("assistant",`✅ Volvió la conexión y calculé ${done.length===1?"la comida que quedó pendiente":`las ${done.length} comidas que quedaron pendientes`}: ${done.map(m=>`${m.description} (${m.calories} kcal · ${m.protein} g prot.)`).join("; ")}.`,null,true);
+  }
 }
 
 // ══════════════════════════════════════════════════════

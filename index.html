@@ -2423,13 +2423,14 @@ function setPhotoConfirmQuality(q){
 
 async function confirmPhotoMeal(){
   if(!photoConfirmData)return;
+  if(needsRestCalc("pc")) await recalcPhotoName(); // gramos puestos sin calcular el resto del plato
   // Modo ✍️: si escribió la comida pero no calculó, calcula antes de guardar
   if(!document.getElementById("pc-cal").value){
     if(!(document.getElementById("pc-name").value||"").trim()){alert("Escribe qué comiste.");return;}
     await recalcPhotoName();
     if(!document.getElementById("pc-cal").value){alert("No pude calcular las calorías. Escríbelas a mano o intenta de nuevo.");return;}
   }
-  const name=(document.getElementById("pc-name").value||"").trim()||photoConfirmData.name;
+  const name=descWithMeat("pc",(document.getElementById("pc-name").value||"").trim()||photoConfirmData.name);
   const cal=parseInt(document.getElementById("pc-cal").value)||photoConfirmData.cal;
   const prot=parseInt(document.getElementById("pc-prot").value)||photoConfirmData.prot;
   const id=photoConfirmData.id;
@@ -2450,7 +2451,7 @@ async function recalcPhotoName(){
   const btn=document.getElementById("pc-recalc-btn"), label=btn.textContent;
   btn.textContent="⏳…";btn.disabled=true;
   try{
-    const prompt=`Estima los valores nutricionales TOTALES de esta comida: "${name}". Si indica cantidades, úsalas; si no, asume una porción típica. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
+    const prompt=mealRestPrompt("pc",name)||`Estima los valores nutricionales TOTALES de esta comida: "${name}". Si indica cantidades, úsalas; si no, asume una porción típica. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
     const data=await geminiCall({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:200,temperature:0.2,thinkingConfig:{thinkingBudget:0}}});
     let txt=(data.candidates&&data.candidates[0]&&data.candidates[0].content&&data.candidates[0].content.parts?data.candidates[0].content.parts.map(p=>p.text||"").join(""):"");
     txt=txt.replace(/```json/gi,"").replace(/```/g,"").trim();
@@ -2994,10 +2995,11 @@ function confirmAlcohol(){
 // LOG MODAL
 // ══════════════════════════════════════════════════════
 // ══════════════════════════════════════════════════════
-// ⚖️ PORCIÓN Y GRAMOS DE LA CARNE (modales de comida)
+// 🥩 GRAMOS DE CARNE / PESCADO (modales de comida)
 // ══════════════════════════════════════════════════════
-// La foto no sabe cuánto pesa el plato: con la porción (½ si era para 2 días) y los gramos de la
-// carne (peso del paquete) el registro sale mucho más exacto. px = "log" (manual) o "pc" (foto/✍️).
+// La foto no sabe cuánto pesa el plato. Una sola forma de decirlo: los gramos de carne que comiste
+// (cocinaste 1 kg y comiste la mitad → 500). La proteína de la carne sale de la tabla, al instante;
+// la IA solo calcula el RESTO del plato (arroz, frijoles, aceite). px = "log" (manual) o "pc" (foto/✍️).
 // Valores por 100 g: [proteína cruda, kcal crudo, proteína cocida, kcal cocido]. unit = por unidad.
 const PROT_FOODS={
   pechuga:{n:"Pechuga de pollo",v:[23,120,31,165]},
@@ -3013,86 +3015,110 @@ const PROT_FOODS={
   huevo:{n:"Huevos",unit:"huevo(s)",v:[6.3,72]},
   whey:{n:"Proteína en polvo",unit:"medida(s)",v:[24,120]}
 };
-const PORTIONS=[[.25,"¼"],[.5,"½"],[.75,"¾"],[1,"Todo"],[1.5,"1½"],[2,"2"]];
-const portionState={log:1,pc:1}, meatCooked={log:false,pc:false}, meatInfo={log:null,pc:null};
+// Elige el tipo solo según lo que escribas (lo más específico primero).
+const MEAT_WORDS=[["muslo",/muslo/],["salmon",/salm[oó]n/],["atun",/at[uú]n/],["molleja",/molleja/],["higado",/h[ií]gado/],
+  ["camaron",/camar[oó]n/],["pescado",/pescado|tilapia|merluza|corvina|bagre|mojarra|pargo|bacalao/],["pechuga",/pechuga|pollo/],
+  ["res",/\bres\b|picadillo|carne molida|bistec|bistek|carne asada|ternera/],["cerdo",/cerdo|puerco|chuleta/],
+  ["huevo",/huevo/],["whey",/batido|whey|prote[ií]na en polvo|shake/]];
+const meatCooked={log:false,pc:false}, meatInfo={log:null,pc:null}, meatManual={log:false,pc:false};
+const plateBase={log:null,pc:null}, plateRest={log:null,pc:null}; // plato sin gramos · resto calculado por la IA
 const PX_FIELDS={log:{desc:"log-desc",cal:"log-cal",prot:"log-prot"},pc:{desc:"pc-name",cal:"pc-cal",prot:"pc-prot"}};
 const pxEl=(px,f)=>document.getElementById(PX_FIELDS[px][f]);
+const numOrNull=v=>v===""?null:Number(v);
 
 function portionHtml(px){
-  return `<div class="field-label">¿Cuánto comiste?</div>
-  <div id="${px}-por-row" style="display:flex;gap:5px">${PORTIONS.map(([v,l])=>`<button type="button" class="qbtn" data-p="${v}" onclick="setPortion('${px}',${v})" style="padding:8px 0">${l}</button>`).join("")}</div>
-  <div style="font-size:11px;color:#666;margin-top:4px">Ajusta calorías y proteína. Si el plato era para 2 días y comiste la mitad, toca ½.</div>
-  <details id="${px}-meat-box" style="margin-top:10px">
-    <summary style="font-size:12.5px;color:#63ffb4;cursor:pointer">🥩 Sé los gramos de la carne (más exacto)</summary>
-    <div style="display:flex;gap:6px;margin-top:8px">
-      <select id="${px}-meat" class="field-input" style="flex:1.5;margin:0;padding:10px" onchange="onMeatType('${px}')">${Object.entries(PROT_FOODS).map(([k,f])=>`<option value="${k}">${f.n}</option>`).join("")}</select>
-      <input id="${px}-grams" class="field-input" type="number" inputmode="decimal" placeholder="gramos" style="flex:1;margin:0">
+  return `<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(99,255,180,.04);border:1px solid rgba(99,255,180,.14)">
+    <div style="font-size:12.5px;font-weight:600;color:#63ffb4;margin-bottom:6px">🥩 Carne o pescado que comiste <span style="font-weight:400;color:#777">(opcional, más exacto)</span></div>
+    <div style="display:flex;gap:6px">
+      <select id="${px}-meat" class="field-input" style="flex:1.5;margin:0;padding:10px" onchange="meatManual['${px}']=true;onMeatType('${px}')">${Object.entries(PROT_FOODS).map(([k,f])=>`<option value="${k}">${f.n}</option>`).join("")}</select>
+      <div style="flex:1;position:relative"><input id="${px}-grams" class="field-input" type="number" inputmode="decimal" placeholder="0" oninput="calcMeat('${px}')" style="margin:0;padding-right:28px"><span id="${px}-unit" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:12px;color:#777">g</span></div>
     </div>
     <div id="${px}-state-row" style="display:flex;gap:6px;margin-top:6px">
-      <button type="button" class="qbtn" data-s="crudo" onclick="setMeatCooked('${px}',false)" style="padding:8px;font-size:12px">Crudo (peso del paquete)</button>
-      <button type="button" class="qbtn" data-s="cocido" onclick="setMeatCooked('${px}',true)" style="padding:8px;font-size:12px">Ya cocido</button>
+      <button type="button" class="qbtn" data-s="crudo" onclick="setMeatCooked('${px}',false)" style="padding:7px;font-size:12px">Crudo (peso del paquete)</button>
+      <button type="button" class="qbtn" data-s="cocido" onclick="setMeatCooked('${px}',true)" style="padding:7px;font-size:12px">Cocido</button>
     </div>
-    <button type="button" onclick="applyMeat('${px}')" style="width:100%;padding:9px;margin-top:6px;border-radius:12px;background:rgba(99,255,180,.1);border:1px solid rgba(99,255,180,.25);color:#63ffb4;font-size:12.5px;font-weight:600">Usar estos gramos</button>
-    <div id="${px}-meat-res" style="font-size:11.5px;color:#aab;margin-top:6px;line-height:1.4"></div>
-  </details>`;
-}
-function highlightPortion(px){
-  document.querySelectorAll("#"+px+"-por-row .qbtn").forEach(b=>b.classList.toggle("sel",Number(b.dataset.p)===portionState[px]));
+    <div id="${px}-meat-res" style="font-size:11.5px;color:#888;margin-top:6px;line-height:1.4">Ej: cocinaste 1 kg de pescado y comiste la mitad → escribe 500.</div>
+  </div>`;
 }
 function resetPortion(px){
   const box=document.getElementById(px+"-portion");if(!box)return;
-  if(!box.innerHTML) box.innerHTML=portionHtml(px);
-  portionState[px]=1;meatInfo[px]=null;
+  if(!box.innerHTML){
+    box.innerHTML=portionHtml(px);
+    pxEl(px,"desc").addEventListener("input",()=>autoMeatType(px));
+  }
+  meatInfo[px]=null;meatManual[px]=false;plateBase[px]=null;plateRest[px]=null;
   document.getElementById(px+"-grams").value="";
-  document.getElementById(px+"-meat").value="pechuga";
-  document.getElementById(px+"-meat-res").textContent="";
-  document.getElementById(px+"-meat-box").open=false;
-  setMeatCooked(px,false);onMeatType(px);highlightPortion(px);
+  setMeatCooked(px,false);autoMeatType(px,true);
 }
-// Escala lo que haya en calorías/proteína desde la porción anterior a la nueva.
-function setPortion(px,p){
-  const old=portionState[px]||1;
-  const c=pxEl(px,"cal"), pr=pxEl(px,"prot");
-  if(c.value!=="") c.value=Math.round(Number(c.value)/old*p);
-  if(pr.value!=="") pr.value=Math.round(Number(pr.value)/old*p);
-  portionState[px]=p;highlightPortion(px);
+// Tipo de carne según la descripción (si no lo elegiste tú a mano).
+function autoMeatType(px,force){
+  if(meatManual[px]) return;
+  const t=(pxEl(px,"desc").value||"").toLowerCase();
+  const hit=MEAT_WORDS.find(([,re])=>re.test(t));
+  const sel=document.getElementById(px+"-meat");
+  const k=hit?hit[0]:(force?"pechuga":sel.value);
+  if(sel.value!==k||force){sel.value=k;onMeatType(px);}
 }
 function setMeatCooked(px,cooked){
   meatCooked[px]=cooked;
   document.querySelectorAll("#"+px+"-state-row .qbtn").forEach(b=>b.classList.toggle("sel",(b.dataset.s==="cocido")===cooked));
+  if(document.getElementById(px+"-grams").value) calcMeat(px);
 }
 function onMeatType(px){
   const f=PROT_FOODS[document.getElementById(px+"-meat").value];
-  document.getElementById(px+"-grams").placeholder=f.unit?"cuántos":"gramos";
+  document.getElementById(px+"-unit").textContent=f.unit?"uds":"g";
   document.getElementById(px+"-state-row").style.display=(f.unit||f.noState)?"none":"flex";
+  if(document.getElementById(px+"-grams").value) calcMeat(px);
 }
-function applyMeat(px){
-  const key=document.getElementById(px+"-meat").value, f=PROT_FOODS[key];
+// Al escribir los gramos: proteína y kcal de la carne al instante, sin botón.
+function calcMeat(px){
+  const f=PROT_FOODS[document.getElementById(px+"-meat").value];
   const q=parseFloat(String(document.getElementById(px+"-grams").value).replace(",","."));
-  if(!f||!(q>0)){alert(f&&f.unit?"Escribe cuántos.":"Escribe los gramos que te comiste.");return;}
+  const res=document.getElementById(px+"-meat-res");
+  if(!(q>0)){
+    // Sin gramos: vuelve a los números del plato tal cual (foto / cálculo / a mano)
+    if(meatInfo[px]&&plateBase[px]){pxEl(px,"cal").value=plateBase[px].cal??"";pxEl(px,"prot").value=plateBase[px].prot??"";}
+    meatInfo[px]=null;plateRest[px]=null;
+    res.textContent="Ej: cocinaste 1 kg de pescado y comiste la mitad → escribe 500.";
+    return;
+  }
+  if(!meatInfo[px]) plateBase[px]={cal:numOrNull(pxEl(px,"cal").value),prot:numOrNull(pxEl(px,"prot").value)};
   let prot,kcal,txt;
   if(f.unit){prot=f.v[0]*q;kcal=f.v[1]*q;txt=`${q} ${f.unit} (${f.n.toLowerCase()})`;}
   else{const ck=meatCooked[px]&&!f.noState;prot=f.v[ck?2:0]*q/100;kcal=f.v[ck?3:1]*q/100;txt=`${q} g de ${f.n.toLowerCase()}${f.noState?"":(ck?" (peso cocido)":" (peso crudo)")}`;}
-  prot=Math.round(prot);kcal=Math.round(kcal);
-  // Si ya habías usado gramos, se reemplazan (no se duplican en la descripción ni en las calorías).
-  const prev=meatInfo[px], c=pxEl(px,"cal"), d=pxEl(px,"desc");
-  if(prev){ d.value=d.value.replace(" · "+prev.txt,"").replace(prev.txt,"").trim(); if(Number(c.value)===prev.kcal) c.value=""; }
-  meatInfo[px]={prot,kcal,txt};
-  // Los gramos ya son lo que comiste: la porción vuelve a "Todo".
-  portionState[px]=1;highlightPortion(px);
-  pxEl(px,"prot").value=prot;
-  if(c.value===""||Number(c.value)<kcal) c.value=kcal;
-  d.value=(d.value?d.value+" · ":"")+txt;
-  document.getElementById(px+"-meat-res").innerHTML=`= <b>${prot} g de proteína</b> y ~${kcal} kcal solo de eso. Si el plato lleva más (arroz, frijoles, salsa…), toca ${px==="log"?"🧮 Calcular":"🔄 Recalcular"}: ya va con los gramos en la descripción.`;
+  meatInfo[px]={prot:Math.round(prot),kcal:Math.round(kcal),txt};
+  fillMeatFields(px);
 }
-// Tras calcular con la IA: los números son el total de la descripción (porción = Todo) y la proteína
-// nunca queda por debajo de lo que pesaste.
-function afterAiCalc(px){
-  portionState[px]=1;highlightPortion(px);
+// Calorías/proteína = carne pesada + resto del plato (si la IA ya lo calculó).
+function fillMeatFields(px){
   const m=meatInfo[px];if(!m)return;
-  const pr=pxEl(px,"prot"), c=pxEl(px,"cal");
-  if(Number(pr.value)<m.prot) pr.value=m.prot;
-  if(Number(c.value)<m.kcal) c.value=m.kcal;
+  const r=plateRest[px], b=plateBase[px], c=pxEl(px,"cal"), pr=pxEl(px,"prot");
+  pr.value=m.prot+(r?r.prot:0);
+  c.value=r?m.kcal+r.cal:Math.max(m.kcal,(b&&b.cal)||0);
+  const btn=px==="log"?"🧮 Calcular":(photoConfirmData&&photoConfirmData.cal?"🔄 Recalcular":"🔄 Calcular");
+  document.getElementById(px+"-meat-res").innerHTML=`= <b style="color:#63ffb4">${m.prot} g de proteína</b> y ~${m.kcal} kcal de la carne.`+
+    (r?` + resto del plato: ${r.prot} g · ${r.cal} kcal.`:` Toca ${btn} para sumar el resto del plato (arroz, frijoles…).`);
+}
+// Prompt para la IA cuando ya hay gramos: que calcule SOLO lo que no es la carne.
+function mealRestPrompt(px,desc){
+  const m=meatInfo[px];if(!m)return null;
+  return `Comida: "${desc}". Ya calculé aparte ${m.txt} (${m.prot} g de proteína, ${m.kcal} kcal). Estima SOLO el resto del plato (arroz, frijoles, pan, aceite, salsas, bebidas), SIN contar esa carne. Si no hay nada más, pon 0. Evalúa la calidad del plato completo. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
+}
+// Tras calcular con la IA: con gramos, lo que devolvió es el resto del plato; sin gramos, el plato entero.
+function afterAiCalc(px){
+  const v={cal:numOrNull(pxEl(px,"cal").value)||0,prot:numOrNull(pxEl(px,"prot").value)||0};
+  if(meatInfo[px]){plateRest[px]=v;fillMeatFields(px);}
+  else plateBase[px]=v;
+}
+// Al guardar, la descripción lleva los gramos (para que el historial y el coach lo sepan).
+function descWithMeat(px,desc){
+  const m=meatInfo[px];
+  return m&&!desc.includes(m.txt)?(desc?desc+" · ":"")+m.txt:desc;
+}
+// ¿Hay que pedir el resto del plato a la IA antes de guardar? (escribiste gramos pero no calculaste
+// y no hay foto/cálculo previo del plato).
+function needsRestCalc(px){
+  return !!(meatInfo[px]&&!plateRest[px]&&!(plateBase[px]&&plateBase[px].cal)&&(pxEl(px,"desc").value||"").trim()&&getApiKey());
 }
 
 function setLogQuality(q){
@@ -3107,7 +3133,7 @@ async function calcLogMeal(){
   const btn=document.getElementById("log-calc-btn");
   btn.textContent="⏳ Calculando…";btn.disabled=true;
   try{
-    const prompt=`Estima los valores nutricionales de esta comida/snack: "${desc}". Considera las cantidades mencionadas. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
+    const prompt=mealRestPrompt("log",desc)||`Estima los valores nutricionales de esta comida/snack: "${desc}". Considera las cantidades mencionadas. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
     const data=await geminiCall({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:200,temperature:0.2,thinkingConfig:{thinkingBudget:0}}});
     let txt=(data.candidates&&data.candidates[0]&&data.candidates[0].content&&data.candidates[0].content.parts?data.candidates[0].content.parts.map(p=>p.text||"").join(""):"");
     txt=txt.replace(/```json/gi,"").replace(/```/g,"").trim();
@@ -3157,8 +3183,10 @@ function deleteMeal(idx){
   lsSet("log-"+todayKey(),todayLog);updateTodayUI();
 }
 
-function saveMeal(){
-  const desc=document.getElementById("log-desc").value.trim();if(!desc)return;
+async function saveMeal(){
+  if(!document.getElementById("log-desc").value.trim())return;
+  if(needsRestCalc("log")) await calcLogMeal();
+  const desc=descWithMeat("log",document.getElementById("log-desc").value.trim());
   const cal=parseInt(document.getElementById("log-cal").value)||0;
   const prot=parseInt(document.getElementById("log-prot").value)||0;
   const now=new Date(),time=now.getHours()+":"+(now.getMinutes()<10?"0":"")+now.getMinutes();

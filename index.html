@@ -226,7 +226,7 @@ details[open] summary .chev{transform:rotate(90deg)}
   <div id="weight-list"></div>
   <button onclick="openWeight()" style="width:100%;padding:13px;margin-bottom:20px;background:rgba(255,180,60,.08);border:1px solid rgba(255,180,60,.2);border-radius:14px;color:#ffa94d;font-size:14px;font-weight:600">⚖️ Registrar nuevo peso</button>
 
-  <div class="section-label">Últimos 7 días · estadísticas</div>
+  <div class="section-label">📊 Tus promedios</div>
   <div id="weekly-stats"></div>
   <div class="section-label" style="margin-top:16px">Todo el historial</div>
   <div id="days-list"></div>
@@ -267,6 +267,7 @@ details[open] summary .chev{transform:rotate(90deg)}
     <div class="field-label">Descripción</div>
     <input class="field-input" id="log-desc" placeholder="Ej: 5 galletas de sal con leche condensada">
     <button id="log-calc-btn" onclick="calcLogMeal()" style="width:100%;padding:11px;margin-top:6px;border-radius:12px;background:rgba(99,255,180,.1);border:1px solid rgba(99,255,180,.25);color:#63ffb4;font-size:13px;font-weight:600">🧮 Calcular calorías y proteína</button>
+    <div id="log-portion"></div>
     <div class="field-label">Calorías aprox.</div>
     <input class="field-input" id="log-cal" type="number" placeholder="Ej: 450">
     <div class="field-label">Proteína en gramos aprox.</div>
@@ -401,6 +402,7 @@ details[open] summary .chev{transform:rotate(90deg)}
       <input class="field-input" id="pc-name" placeholder="Ej: Pescado a la plancha con arroz" style="flex:1;margin-bottom:0">
       <button onclick="recalcPhotoName()" id="pc-recalc-btn" style="flex-shrink:0;padding:8px 12px;border-radius:12px;background:rgba(99,255,180,.1);border:1px solid rgba(99,255,180,.25);color:#63ffb4;font-size:12px;font-weight:600;white-space:nowrap">🔄 Recalcular</button>
     </div>
+    <div id="pc-portion"></div>
     <div style="display:flex;gap:10px">
       <div style="flex:1"><div class="field-label">Calorías</div><input class="field-input" id="pc-cal" type="number"></div>
       <div style="flex:1"><div class="field-label">Proteína (g)</div><input class="field-input" id="pc-prot" type="number"></div>
@@ -843,6 +845,29 @@ function gymWorkoutFor(dateObj){
   return PROGRAM[((n-1)%PROGRAM.length+PROGRAM.length)%PROGRAM.length];
 }
 
+// ▾ Rutinas de la SEMANA: cada lunes las 5 (A–E) vuelven a estar disponibles, una vez cada una.
+// Las que no hiciste no se acumulan a la semana siguiente.
+// Qué rutina de gym se hizo un día ya pasado (los registros viejos no guardaban gymType: se deduce).
+function gymTypeOfDay(k,log){
+  if(log&&log.gymType) return log.gymType;
+  const d=new Date(k+"T12:00:00");
+  return lsGet("gym-choice-"+k)||lsGet("gym-override-"+k)||(GYM_SCHEDULE[d.getDay()]?gymWorkoutFor(d):null);
+}
+// Rutinas ya hechas esta semana (Lun→Dom), sin contar hoy.
+function gymDoneThisWeek(){
+  const tk=todayKey(), done=[];
+  weekDayKeys().forEach(k=>{
+    if(k>=tk) return;
+    const l=lsGet("log-"+k);
+    if(!l||!l.gymDone||l.mode==="extrema") return;
+    const t=gymTypeOfDay(k,l);
+    if(isGymType(t)&&!done.includes(t)) done.push(t);
+  });
+  return done;
+}
+// Rutinas que aún puedes hacer esta semana, en orden A→E.
+function gymPending(){ const d=gymDoneThisWeek(); return PROGRAM.filter(t=>!d.includes(t)); }
+
 function getTodayWorkoutType(){
   // 🔥 Rutina Extrema: sin gym. Lun/Mié/Vie rutina en casa, Mar/Jue/Sáb caminata, Dom descanso.
   // Ignora los entrenos de gym reprogramados (siguen guardados para cuando vuelva al plan de gym).
@@ -851,13 +876,32 @@ function getTodayWorkoutType(){
     if(GYM_SCHEDULE[dw]) return 'HOME';
     return dw===0?'REST':'WALK';
   }
-  // Entreno reprogramado tiene prioridad
-  const override=lsGet("gym-override-"+todayKey());
-  if(override) return override;
+  // Rutina elegida a mano en la tarjeta (▾) manda sobre todo
+  const choice=lsGet("gym-choice-"+todayKey());
+  if(isGymType(choice)) return choice;
   const dow=logicalNow().getDay(); // 0=Dom,1=Lun,...
-  if(GYM_SCHEDULE[dow]) return gymWorkoutFor(logicalNow()); // día de gym → rotación
-  if(dow===0) return 'REST';                              // domingo → descanso total
-  return 'WALK';                                          // resto → caminata
+  const free=dow===0?'REST':'WALK';                       // lo que toca si no hay gym
+  // Entreno reprogramado tiene prioridad sobre la rotación
+  const override=lsGet("gym-override-"+todayKey());
+  const base=override||(GYM_SCHEDULE[dow]?gymWorkoutFor(logicalNow()):null);
+  if(!isGymType(base)) return free;
+  // Si esa rutina ya la hiciste esta semana, toca la siguiente pendiente (nunca la misma 2 veces).
+  const pend=gymPending();
+  if(pend.includes(base)) return base;
+  if(!pend.length) return override?free:base;
+  const i=PROGRAM.indexOf(base);
+  for(let j=1;j<PROGRAM.length;j++){const t=PROGRAM[(i+j)%PROGRAM.length];if(pend.includes(t))return t;}
+  return base;
+}
+
+// Tarjeta de ejercicio: abrir/cerrar la lista ▾ y elegir rutina.
+let gymPickerOpen=false;
+function toggleGymPicker(){ gymPickerOpen=!gymPickerOpen; updateTodayUI(); }
+function pickGym(t){
+  if(t) lsSet("gym-choice-"+todayKey(),t); else localStorage.removeItem("gym-choice-"+todayKey());
+  if(t) todayLog.gymSkipped=false;
+  lsSet("log-"+todayKey(),todayLog);
+  gymPickerOpen=false; updateTodayUI();
 }
 
 // ══════════════════════════════════════════════════════
@@ -1394,7 +1438,7 @@ PROGRESO PESO: ${weights.length===0?"Sin pesajes aún.":`${weights.map(w=>w.date
 HISTORIAL 7 DÍAS: ${past.length===0?"Sin datos.":`Prom ${avgCal}kcal/día · Proteína prom ${avgProt}g/día · Alcohol: ${past.filter(l=>l.drankAlcohol).length} días · Gym: ${past.filter(l=>l.gymDone).length} días`}
 ${past.slice(0,5).map(l=>`${l.date}: ${l.totalCalories}kcal ${l.totalProtein}g-prot ${l.drankAlcohol?"🥃":""} ${l.gymDone?"🏋️":""}`).join(" | ")}
 
-HOY (${todayKey()}): ${workout.emoji} Workout: ${workout.name} | ${todayLog.gymDone?"✅ GYM HECHO":todayLog.gymSkipped?"❌ Gym saltado (se reprograma mañana)":"⏳ Gym pendiente"}
+HOY (${todayKey()}): ${workout.emoji} Workout: ${workout.name} | ${todayLog.gymDone?"✅ GYM HECHO":todayLog.gymSkipped?"❌ Gym saltado (se reprograma mañana)":"⏳ Gym pendiente"}${isExtrema()?"":` | Rutinas de gym que le quedan esta semana: ${gymPending().join(", ")||"ninguna (hizo las 5)"}. Puede elegir cualquiera de ellas en la tarjeta de ejercicio (▾), también en un día de caminata; cada lunes vuelven las 5.`}
 ${todayLog.meals.length>0?`Comidas: ${todayLog.meals.map(m=>`${m.time} ${m.description}(${m.calories}kcal,${m.protein}g)`).join("; ")}`:"Sin comidas aún"}
 HORARIO DE COMIDAS HOY (horas reales del plan): ${(dailyPlan&&dailyPlan.meals||[]).map(m=>`${m.time} ${m.name.replace(/^[^\s]+\s/,'')}`).join(" | ")}
 ${(todayLog.skippedMeals&&todayLog.skippedMeals.length)?`COMIDAS SALTADAS HOY (el usuario decidió NO comerlas): ${todayLog.skippedMeals.map(id=>{const s=(dailyPlan&&dailyPlan.meals||[]).find(x=>x.id===id);return s?s.time+" "+s.name.replace(/^[^\s]+\s/,''):id;}).join(", ")}. Su proteína ya se repartió en las comidas que quedan; las calorías se dejaron caer como déficit del día. No le insistas en recuperarlas salvo que pregunte.`:""}
@@ -1456,7 +1500,9 @@ async function sendMsg(){
     todayLog.drankAlcohol=true;lsSet("log-"+todayKey(),todayLog);updateTodayUI();
   }
   if(lower.includes("ejercicio")||lower.includes("entrené")||lower.includes("gym")||lower.includes("caminé")||lower.includes("corrí")){
-    todayLog.exercised=true;todayLog.gymDone=true;lsSet("log-"+todayKey(),todayLog);updateTodayUI();
+    todayLog.exercised=true;todayLog.gymDone=true;
+    const gt=getTodayWorkoutType();if(isGymType(gt))todayLog.gymType=gt;
+    lsSet("log-"+todayKey(),todayLog);updateTodayUI();
   }
   // "Me levanté 11" / "desperté a las 7" → ancla el día a ESA hora real (no la actual) y recoloca las comidas.
   let wokeAt=null;
@@ -1551,7 +1597,8 @@ function updateTodayUI(){
   const skips=lsGet("gym-skips-"+getWeekKey())||0;
   const isGymDay=isGymType(wType);
   const isMove=(wType==='WALK'||wType==='HOME'); // caminata o rutina en casa: se marcan con cardioDone
-  const dayLabel=isGymDay?`Gym hoy · rutina ${wType} (rota A→E)`:(wType==='HOME'?"Sin gym · en casa, sin equipo":(wType==='WALK'?"Caminata hoy":"Descanso"));
+  const gymChoice=!isExtrema()&&lsGet("gym-choice-"+todayKey());
+  const dayLabel=isGymDay?(gymChoice?`Gym hoy · rutina ${wType} (elegida por ti)`:`Gym hoy · rutina ${wType} (rota A→E)`):(wType==='HOME'?"Sin gym · en casa, sin equipo":(wType==='WALK'?"Caminata hoy":"Descanso"));
   const exDone=isGymDay?todayLog.gymDone:(isMove?todayLog.cardioDone:false);
   const statusTxt=isGymDay?(todayLog.gymDone?"✅ Hecho":todayLog.gymSkipped?"Saltado":"Pendiente"):(isMove?(todayLog.cardioDone?"✅ Hecho":todayLog.moveSkipped?"⊘ Hoy no":"Pendiente"):"😴 Libre");
   const statusStyle=exDone?"background:rgba(99,255,180,.12);color:#63ffb4;border:1px solid rgba(99,255,180,.25)":((isGymDay&&todayLog.gymSkipped)||(isMove&&todayLog.moveSkipped))?"background:rgba(255,100,100,.1);color:#ff8080;border:1px solid rgba(255,100,100,.2)":"background:rgba(255,255,255,.05);color:#888;border:1px solid rgba(255,255,255,.08)";
@@ -1563,6 +1610,20 @@ function updateTodayUI(){
     </div>
     <div style="font-size:11px;padding:4px 10px;border-radius:20px;white-space:nowrap;${statusStyle}">${statusTxt}</div>
   </div>`;
+  // ▾ Elegir otra rutina de las que faltan esta semana (o hacer gym en un día de caminata/descanso)
+  if(!isExtrema()&&!todayLog.gymDone){
+    const pend=gymPending(), opts=pend.filter(t=>t!==wType);
+    if(opts.length||gymChoice){
+      workoutHtml+=`<button onclick="toggleGymPicker()" style="width:100%;margin-bottom:10px;padding:8px;border-radius:10px;background:rgba(99,255,180,.06);border:1px solid rgba(99,255,180,.18);color:#63ffb4;font-size:12px;font-weight:600">${isGymDay?"Cambiar rutina":"🏋️ ¿Ir al gym hoy? Elige rutina"} ${gymPickerOpen?"▴":"▾"}</button>`;
+      if(gymPickerOpen){
+        workoutHtml+=`<div style="margin:-4px 0 10px;padding:10px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08)">
+          <div style="font-size:11px;color:#888;margin-bottom:8px">Te faltan esta semana: <b style="color:#ccc">${pend.join(" · ")||"ninguna"}</b>. Al marcarla como hecha ya no vuelve a salir hasta el lunes.</div>
+          ${opts.map(t=>`<button onclick="pickGym('${t}')" style="display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:9px 10px;margin-bottom:6px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#ddd;font-size:13px"><span>${WORKOUTS[t].emoji}</span><b style="color:#ffa94d">${t}</b> ${WORKOUTS[t].name}</button>`).join("")}
+          ${gymChoice?`<button onclick="pickGym(null)" style="width:100%;padding:8px;border-radius:10px;background:none;border:1px dashed rgba(255,255,255,.15);color:#9fd0ff;font-size:12px">↩︎ Volver a lo planificado para hoy</button>`:""}
+        </div>`;
+      }
+    }
+  }
   if(wType==='WALK'){
     workoutHtml+=`<div style="border-top:1px solid rgba(255,255,255,.06);padding-top:10px;font-size:13px;color:#ccc">🎯 Meta: <b>${WORKOUTS.WALK.steps.toLocaleString("es-ES")} pasos</b> <span style="color:#888">(~${WORKOUTS.WALK.walkKcal} kcal). ${isExtrema()?"30-40 min: buen momento para despejarte y pensar en el negocio.":"Recuperación activa entre días de gym."}</span></div>`;
   }
@@ -2088,6 +2149,7 @@ function adjustPlanMeal(id){
   document.getElementById("log-desc").value=logged?logged.description.replace(/^.*—\s*/,''):slot.suggest;
   document.getElementById("log-cal").value=logged?logged.calories:(a?a.cal:slot.cal);
   document.getElementById("log-prot").value=logged?logged.protein:(a?a.prot:slot.prot);
+  resetPortion("log");
   document.getElementById("modal-log").classList.add("open");
 }
 
@@ -2100,7 +2162,8 @@ function togglePlanExercise(){
     return; // descanso: nada que marcar
   } else {
     todayLog.gymDone=!todayLog.gymDone;
-    if(todayLog.gymDone){todayLog.exercised=true;todayLog.gymSkipped=false;todayLog.exerciseCal=WORKOUTS[wt]?.calBurn||300;}
+    if(todayLog.gymDone){todayLog.exercised=true;todayLog.gymSkipped=false;todayLog.exerciseCal=WORKOUTS[wt]?.calBurn||300;todayLog.gymType=wt;}
+    else delete todayLog.gymType;
   }
   lsSet("log-"+todayKey(),todayLog);updateTodayUI();
 }
@@ -2323,6 +2386,7 @@ function changePlanMealText(id){
   setPhotoConfirmMode(true);
   ["pc-name","pc-cal","pc-prot"].forEach(k=>document.getElementById(k).value="");
   setPhotoConfirmQuality("media");
+  resetPortion("pc");
   document.getElementById("modal-photo-confirm").classList.add("open");
   setTimeout(()=>document.getElementById("pc-name").focus(),50);
 }
@@ -2345,6 +2409,7 @@ function showPhotoConfirm(id, r){
   document.getElementById("pc-cal").value=r.cal;
   document.getElementById("pc-prot").value=r.prot;
   setPhotoConfirmQuality(r.quality||"media");
+  resetPortion("pc");
   document.getElementById("modal-photo-confirm").classList.add("open");
 }
 
@@ -2393,6 +2458,7 @@ async function recalcPhotoName(){
       if(!isNaN(cal)) document.getElementById("pc-cal").value=cal;
       if(!isNaN(prot)) document.getElementById("pc-prot").value=prot;
       if(o.calidad||o.quality) setPhotoConfirmQuality(normQuality(o.calidad||o.quality));
+      afterAiCalc("pc");
     }
   }catch(e){alert("Error calculando: "+e.message);}
   btn.textContent=label;btn.disabled=false;
@@ -2414,9 +2480,11 @@ function closeModify(){document.getElementById("modal-modify").classList.remove(
 // Busca el próximo día SIN gym de calendario (caminata/descanso) y SIN override, desde startOffset
 // días respecto a hoy. startOffset=0 permite recuperar HOY mismo; =1 empieza desde mañana.
 function nextFreeSlot(startOffset){
+  const weekEnd=weekDayKeys()[6]; // solo dentro de esta semana: el lunes todo arranca de nuevo
   for(let i=(startOffset==null?1:startOffset);i<=10;i++){
     const d=logicalNow();d.setDate(d.getDate()+i);
     const k=dateKey(d);
+    if(k>weekEnd) break;
     if(!GYM_SCHEDULE[d.getDay()] && !lsGet("gym-override-"+k)) return {d,k};
   }
   return null;
@@ -2440,6 +2508,7 @@ function catchUpMissedGym(){
   for(let i=7;i>=1;i--){                                  // de más antiguo a más reciente (última semana)
     const d=logicalNow();d.setDate(d.getDate()-i);
     if(d<start) continue;                                 // antes de empezar el programa: ignora
+    if(dateKey(d)<weekDayKeys()[0]) continue;             // semana pasada: no se acumula, el lunes reinicia
     if(!GYM_SCHEDULE[d.getDay()]) continue;               // solo días de gym del calendario
     const k=dateKey(d);
     if(pause&&k>=pause.from&&k<pause.to) continue;        // días en Rutina Extrema: no se recuperan al volver
@@ -2862,7 +2931,7 @@ function modSkipGym(){
   lsSet("gym-skips-"+getWeekKey(),sk);
   // Reprograma el entreno al próximo día libre (desde mañana)
   const moved=isGymType(wt)?rescheduleWorkout(wt,1):null;
-  const movedTxt=moved?`Lo reprogramé para el ${moved.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}.`:"No encontré un día libre cercano; lo retomas en tu próxima sesión.";
+  const movedTxt=moved?`Lo reprogramé para el ${moved.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}.`:"Esta semana ya no queda día libre para recuperarlo; el lunes arrancan de nuevo las 5 rutinas.";
   closeModify();
   updateTodayUI();
   renderMsg("assistant",`❌ Gym de hoy marcado como saltado. ${movedTxt}\n\n${sk>=2?"⚠️ Llevas "+sk+" sesiones saltadas esta semana. La próxima es prioritaria — no puede fallar.":"✅ No pasa nada, lo recuperas. Asegúrate de ir el día reprogramado."}\n\nHoy sin el extra calórico del gym (${WORKOUTS[wt]?.calBurn||300} kcal menos disponibles). Mantén la comida ligera esta noche.`,null,true);
@@ -2873,6 +2942,7 @@ function modDidGym(){
   todayLog.gymDone=true;todayLog.exercised=true;todayLog.gymSkipped=false;
   const wt=getTodayWorkoutType();
   todayLog.exerciseCal=WORKOUTS[wt]?.calBurn||300;
+  if(isGymType(wt)) todayLog.gymType=wt;
   // Reduce skips count
   const sk=Math.max(0,(lsGet("gym-skips-"+getWeekKey())||0)-1);
   lsSet("gym-skips-"+getWeekKey(),sk);
@@ -2911,6 +2981,108 @@ function confirmAlcohol(){
 // ══════════════════════════════════════════════════════
 // LOG MODAL
 // ══════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════
+// ⚖️ PORCIÓN Y GRAMOS DE LA CARNE (modales de comida)
+// ══════════════════════════════════════════════════════
+// La foto no sabe cuánto pesa el plato: con la porción (½ si era para 2 días) y los gramos de la
+// carne (peso del paquete) el registro sale mucho más exacto. px = "log" (manual) o "pc" (foto/✍️).
+// Valores por 100 g: [proteína cruda, kcal crudo, proteína cocida, kcal cocido]. unit = por unidad.
+const PROT_FOODS={
+  pechuga:{n:"Pechuga de pollo",v:[23,120,31,165]},
+  muslo:{n:"Muslo de pollo sin piel",v:[19,125,25,190]},
+  res:{n:"Res magra / picadillo",v:[21,150,27,215]},
+  cerdo:{n:"Cerdo (lomo)",v:[21,140,27,200]},
+  pescado:{n:"Pescado blanco",v:[20,95,26,128]},
+  salmon:{n:"Salmón",v:[20,200,25,230]},
+  camaron:{n:"Camarones",v:[20,85,24,100]},
+  higado:{n:"Hígado de res",v:[20,135,29,190]},
+  molleja:{n:"Molleja de pollo",v:[18,95,30,155]},
+  atun:{n:"Atún en lata (escurrido)",v:[26,120,26,120],noState:true},
+  huevo:{n:"Huevos",unit:"huevo(s)",v:[6.3,72]},
+  whey:{n:"Proteína en polvo",unit:"medida(s)",v:[24,120]}
+};
+const PORTIONS=[[.25,"¼"],[.5,"½"],[.75,"¾"],[1,"Todo"],[1.5,"1½"],[2,"2"]];
+const portionState={log:1,pc:1}, meatCooked={log:false,pc:false}, meatInfo={log:null,pc:null};
+const PX_FIELDS={log:{desc:"log-desc",cal:"log-cal",prot:"log-prot"},pc:{desc:"pc-name",cal:"pc-cal",prot:"pc-prot"}};
+const pxEl=(px,f)=>document.getElementById(PX_FIELDS[px][f]);
+
+function portionHtml(px){
+  return `<div class="field-label">¿Cuánto comiste?</div>
+  <div id="${px}-por-row" style="display:flex;gap:5px">${PORTIONS.map(([v,l])=>`<button type="button" class="qbtn" data-p="${v}" onclick="setPortion('${px}',${v})" style="padding:8px 0">${l}</button>`).join("")}</div>
+  <div style="font-size:11px;color:#666;margin-top:4px">Ajusta calorías y proteína. Si el plato era para 2 días y comiste la mitad, toca ½.</div>
+  <details id="${px}-meat-box" style="margin-top:10px">
+    <summary style="font-size:12.5px;color:#63ffb4;cursor:pointer">🥩 Sé los gramos de la carne (más exacto)</summary>
+    <div style="display:flex;gap:6px;margin-top:8px">
+      <select id="${px}-meat" class="field-input" style="flex:1.5;margin:0;padding:10px" onchange="onMeatType('${px}')">${Object.entries(PROT_FOODS).map(([k,f])=>`<option value="${k}">${f.n}</option>`).join("")}</select>
+      <input id="${px}-grams" class="field-input" type="number" inputmode="decimal" placeholder="gramos" style="flex:1;margin:0">
+    </div>
+    <div id="${px}-state-row" style="display:flex;gap:6px;margin-top:6px">
+      <button type="button" class="qbtn" data-s="crudo" onclick="setMeatCooked('${px}',false)" style="padding:8px;font-size:12px">Crudo (peso del paquete)</button>
+      <button type="button" class="qbtn" data-s="cocido" onclick="setMeatCooked('${px}',true)" style="padding:8px;font-size:12px">Ya cocido</button>
+    </div>
+    <button type="button" onclick="applyMeat('${px}')" style="width:100%;padding:9px;margin-top:6px;border-radius:12px;background:rgba(99,255,180,.1);border:1px solid rgba(99,255,180,.25);color:#63ffb4;font-size:12.5px;font-weight:600">Usar estos gramos</button>
+    <div id="${px}-meat-res" style="font-size:11.5px;color:#aab;margin-top:6px;line-height:1.4"></div>
+  </details>`;
+}
+function highlightPortion(px){
+  document.querySelectorAll("#"+px+"-por-row .qbtn").forEach(b=>b.classList.toggle("sel",Number(b.dataset.p)===portionState[px]));
+}
+function resetPortion(px){
+  const box=document.getElementById(px+"-portion");if(!box)return;
+  if(!box.innerHTML) box.innerHTML=portionHtml(px);
+  portionState[px]=1;meatInfo[px]=null;
+  document.getElementById(px+"-grams").value="";
+  document.getElementById(px+"-meat").value="pechuga";
+  document.getElementById(px+"-meat-res").textContent="";
+  document.getElementById(px+"-meat-box").open=false;
+  setMeatCooked(px,false);onMeatType(px);highlightPortion(px);
+}
+// Escala lo que haya en calorías/proteína desde la porción anterior a la nueva.
+function setPortion(px,p){
+  const old=portionState[px]||1;
+  const c=pxEl(px,"cal"), pr=pxEl(px,"prot");
+  if(c.value!=="") c.value=Math.round(Number(c.value)/old*p);
+  if(pr.value!=="") pr.value=Math.round(Number(pr.value)/old*p);
+  portionState[px]=p;highlightPortion(px);
+}
+function setMeatCooked(px,cooked){
+  meatCooked[px]=cooked;
+  document.querySelectorAll("#"+px+"-state-row .qbtn").forEach(b=>b.classList.toggle("sel",(b.dataset.s==="cocido")===cooked));
+}
+function onMeatType(px){
+  const f=PROT_FOODS[document.getElementById(px+"-meat").value];
+  document.getElementById(px+"-grams").placeholder=f.unit?"cuántos":"gramos";
+  document.getElementById(px+"-state-row").style.display=(f.unit||f.noState)?"none":"flex";
+}
+function applyMeat(px){
+  const key=document.getElementById(px+"-meat").value, f=PROT_FOODS[key];
+  const q=parseFloat(String(document.getElementById(px+"-grams").value).replace(",","."));
+  if(!f||!(q>0)){alert(f&&f.unit?"Escribe cuántos.":"Escribe los gramos que te comiste.");return;}
+  let prot,kcal,txt;
+  if(f.unit){prot=f.v[0]*q;kcal=f.v[1]*q;txt=`${q} ${f.unit} (${f.n.toLowerCase()})`;}
+  else{const ck=meatCooked[px]&&!f.noState;prot=f.v[ck?2:0]*q/100;kcal=f.v[ck?3:1]*q/100;txt=`${q} g de ${f.n.toLowerCase()}${f.noState?"":(ck?" (peso cocido)":" (peso crudo)")}`;}
+  prot=Math.round(prot);kcal=Math.round(kcal);
+  // Si ya habías usado gramos, se reemplazan (no se duplican en la descripción ni en las calorías).
+  const prev=meatInfo[px], c=pxEl(px,"cal"), d=pxEl(px,"desc");
+  if(prev){ d.value=d.value.replace(" · "+prev.txt,"").replace(prev.txt,"").trim(); if(Number(c.value)===prev.kcal) c.value=""; }
+  meatInfo[px]={prot,kcal,txt};
+  // Los gramos ya son lo que comiste: la porción vuelve a "Todo".
+  portionState[px]=1;highlightPortion(px);
+  pxEl(px,"prot").value=prot;
+  if(c.value===""||Number(c.value)<kcal) c.value=kcal;
+  d.value=(d.value?d.value+" · ":"")+txt;
+  document.getElementById(px+"-meat-res").innerHTML=`= <b>${prot} g de proteína</b> y ~${kcal} kcal solo de eso. Si el plato lleva más (arroz, frijoles, salsa…), toca ${px==="log"?"🧮 Calcular":"🔄 Recalcular"}: ya va con los gramos en la descripción.`;
+}
+// Tras calcular con la IA: los números son el total de la descripción (porción = Todo) y la proteína
+// nunca queda por debajo de lo que pesaste.
+function afterAiCalc(px){
+  portionState[px]=1;highlightPortion(px);
+  const m=meatInfo[px];if(!m)return;
+  const pr=pxEl(px,"prot"), c=pxEl(px,"cal");
+  if(Number(pr.value)<m.prot) pr.value=m.prot;
+  if(Number(c.value)<m.kcal) c.value=m.kcal;
+}
+
 function setLogQuality(q){
   logQuality=q;
   document.querySelectorAll("#log-quality-row .qbtn").forEach(b=>b.classList.toggle("sel",b.dataset.q===q));
@@ -2934,6 +3106,7 @@ async function calcLogMeal(){
       if(!isNaN(cal)) document.getElementById("log-cal").value=cal;
       if(!isNaN(prot)) document.getElementById("log-prot").value=prot;
       if(o.calidad||o.quality) setLogQuality(normQuality(o.calidad||o.quality));
+      afterAiCalc("log");
     } else { alert("No pude estimar — intenta describir mejor la comida."); }
   }catch(e){ alert("Error: "+e.message); }
   btn.textContent="🧮 Calcular calorías y proteína";btn.disabled=false;
@@ -2946,6 +3119,7 @@ function openLog(){
   document.getElementById("log-cal").value="";
   document.getElementById("log-prot").value="";
   setLogQuality("media");
+  resetPortion("log");
   document.getElementById("modal-log").classList.add("open");
   document.getElementById("log-desc").focus();
 }
@@ -2959,6 +3133,7 @@ function editMeal(idx){
   document.getElementById("log-cal").value=m.calories;
   document.getElementById("log-prot").value=m.protein;
   setLogQuality(m.quality||"media");
+  resetPortion("log");
   document.getElementById("modal-log").classList.add("open");
 }
 
@@ -3083,7 +3258,7 @@ function saveSettings(){
 function resetDay(){
   const dk=document.getElementById("reset-date").value||todayKey();
   if(!confirm(`¿Reiniciar el día ${dk}?\nSe borran comidas, ejercicio, plan y chat de ese día. No se puede deshacer.`))return;
-  ["log-","chat-","plan-","plan-anchor-","plan-times-","move-extra-","move-handled-","gym-override-","gym-recovered-"].forEach(p=>localStorage.removeItem(p+dk));
+  ["log-","chat-","plan-","plan-anchor-","plan-times-","move-extra-","move-handled-","gym-override-","gym-recovered-","gym-choice-"].forEach(p=>localStorage.removeItem(p+dk));
   if(dk===todayKey()){
     todayLog=freshLog();
     chatHistory=[];
@@ -3103,7 +3278,7 @@ function wipeAllHistory(){
   if(!confirm("⚠️ Esto borra TODO tu historial: comidas, pesos, chat y planes de todos los días.\nTu perfil, API key y medicamentos se conservan. ¿Continuar?"))return;
   if(!confirm("Última confirmación: NO se puede deshacer. ¿Borrar todo el historial?"))return;
   Object.keys(localStorage).forEach(k=>{
-    if(/^(log-|chat-|plan-|move-|gym-skips-|gym-override-|gym-recovered-)/.test(k)||k==="weight-history") localStorage.removeItem(k);
+    if(/^(log-|chat-|plan-|move-|gym-skips-|gym-override-|gym-recovered-|gym-choice-)/.test(k)||k==="weight-history") localStorage.removeItem(k);
   });
   lsSet("gym-program-start",todayKey()); // empezar de cero TAMBIÉN reinicia la rotación de rutinas (vuelve a A)
   todayLog=freshLog();
@@ -3212,6 +3387,77 @@ function getWeeklyReport(){
   return {ex,homeDays,exWalkDays,waterAvg,carbDays,daysElapsed,daysLogged,consistency,avgCal,avgProt,protAdh,gymDays,walkDays,alcoholDays,qa,qm,qb,totalMeals,trend,trendColor,wDelta,dev,wk};
 }
 
+// ══════════════════════════════════════════════════════
+// 📊 PROMEDIOS DEL HISTORIAL
+// ══════════════════════════════════════════════════════
+// Un día "cuenta" solo si registraste al menos una comida con calorías (el café/ayuno no cuenta).
+function mealsWithFood(l){ return (l&&l.meals||[]).filter(m=>(m.calories||0)>0); }
+function isLoggedDay(l){ return mealsWithFood(l).length>0; }
+// Meta de proteína del modo que tenía ese día (gym o Rutina Extrema).
+function dayProtTarget(l){ return l.mode==="extrema"?extremaTargets().prot:PROFILE.targetProtein; }
+
+let statsPeriod="7";
+function setStatsPeriod(p){ statsPeriod=p; renderStats(); }
+
+// Días registrados ANTES de hoy (hoy aún no termina) dentro del periodo: "7", "30" o "all".
+function loggedDays(period){
+  const tk=todayKey();
+  let from="0000";
+  if(period!=="all"){const d=logicalNow();d.setDate(d.getDate()-Number(period));from=dateKey(d);}
+  let out=[];
+  try{
+    out=Object.keys(localStorage)
+      .filter(k=>/^log-\d{4}-\d{2}-\d{2}$/.test(k))
+      .map(k=>k.slice(4)).filter(k=>k<tk&&k>=from)
+      .map(k=>{const l=lsGet("log-"+k);if(l&&!l.date)l.date=k;return l;})
+      .filter(isLoggedDay);
+  }catch(e){}
+  return out;
+}
+
+function renderStats(){
+  const el=document.getElementById("weekly-stats");if(!el)return;
+  const days=loggedDays(statsPeriod), n=days.length;
+  const tab=(p,label)=>`<button onclick="setStatsPeriod('${p}')" class="qbtn${statsPeriod===p?" sel":""}" style="padding:8px">${label}</button>`;
+  let html=`<div style="display:flex;gap:6px;margin-bottom:10px">${tab("7","7 días")}${tab("30","30 días")}${tab("all","Total")}</div>`;
+  if(n===0){
+    el.innerHTML=html+`<div style="padding:18px;text-align:center;border-radius:14px;background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.08);color:#555;font-size:13px">Aún no hay días con comida registrada en este periodo (hoy no cuenta hasta que termine).</div>`;
+    return;
+  }
+  const avg=f=>Math.round(days.reduce((s,l)=>s+f(l),0)/n);
+  const avgCal=avg(l=>l.totalCalories||0), avgProt=avg(l=>l.totalProtein||0);
+  const avgBudget=avg(l=>dayBudget(l)), avgProtTgt=avg(l=>dayProtTarget(l));
+  const protOk=days.filter(l=>(l.totalProtein||0)>=dayProtTarget(l)*.9).length;
+  const calOk=days.filter(l=>(l.totalCalories||0)<=dayBudget(l)+100).length;
+  const mealsAvg=(days.reduce((s,l)=>s+mealsWithFood(l).length,0)/n).toFixed(1).replace(".",",");
+  const kg=(weights.length?weights[weights.length-1].weight:PROFILE.weight)||PROFILE.startWeight;
+  const gkg=(avgProt/kg).toFixed(1).replace(".",",");
+  const gym=days.filter(l=>l.gymDone).length, alc=days.filter(l=>l.drankAlcohol).length;
+  const span=statsPeriod==="all"?"en total":`de los últimos ${statsPeriod} días`;
+  const stats=[
+    {label:"Calorías promedio",value:`${avgCal} kcal`,sub:`meta ~${avgBudget}`,good:avgCal<=avgBudget+100},
+    {label:"Proteína promedio",value:`${avgProt} g`,sub:`meta ${avgProtTgt} g · ${gkg} g/kg`,good:avgProt>=avgProtTgt*.9},
+    {label:"Días con proteína cumplida",value:`${protOk} / ${n}`,sub:"90% de la meta o más",good:protOk>=n*.6},
+    {label:"Días dentro de calorías",value:`${calOk} / ${n}`,sub:"hasta +100 de tu meta",good:calOk>=n*.6},
+    {label:"Comidas por día",value:mealsAvg,sub:"sin contar café/ayuno",good:Number(mealsAvg.replace(",","."))>=2},
+    {label:"Gym · alcohol",value:`${gym} · ${alc}`,sub:"días con gym · con alcohol",good:alc<=Math.ceil(n*.3)},
+  ];
+  html+=`<div style="font-size:11px;color:#888;margin-bottom:8px">${n} día${n===1?"":"s"} con comida registrada ${span} (sin contar hoy).</div>`;
+  html+=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">${stats.map(s=>`<div class="card" style="padding:12px 14px;margin:0"><div style="font-size:11px;color:#888;margin-bottom:4px">${s.label}</div><div style="font-size:19px;font-weight:800;color:${s.good?"#63ffb4":"#ffa94d"}">${s.value}</div><div style="font-size:10.5px;color:#666;margin-top:2px">${s.sub}</div></div>`).join("")}</div>`;
+  // 🍽️ 1 comida vs 2+: ¿comer una sola vez te deja corto de proteína?
+  const one=days.filter(l=>mealsWithFood(l).length===1), more=days.filter(l=>mealsWithFood(l).length>=2);
+  const g=(arr,f)=>arr.length?Math.round(arr.reduce((s,l)=>s+f(l),0)/arr.length):0;
+  const row=(label,arr)=>arr.length?`<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:4px 0"><span style="color:#ccc">${label} <span style="color:#666">(${arr.length} día${arr.length===1?"":"s"})</span></span><span><b style="color:${g(arr,l=>l.totalProtein||0)>=avgProtTgt*.9?"#63ffb4":"#ffa94d"}">${g(arr,l=>l.totalProtein||0)} g prot</b> <span style="color:#888">· ${g(arr,l=>l.totalCalories||0)} kcal</span></span></div>`:"";
+  if(one.length||more.length){
+    const p1=g(one,l=>l.totalProtein||0), pct=Math.round(p1/avgProtTgt*100);
+    let verdict="";
+    if(one.length&&pct<70) verdict=`Los días de 1 sola comida te quedas en ${p1} g (${pct}% de tu meta). Para ganar o cuidar músculo, añade un batido de proteína o una 2ª comida con proteína esos días.`;
+    else if(one.length&&more.length) verdict="Comer 1 vez no te está dejando corto de proteína. ¡Bien!";
+    html+=`<div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="font-size:12px;font-weight:700;margin-bottom:6px">🍽️ 1 comida vs. 2 o más</div>${row("1 sola comida",one)}${row("2 o más comidas",more)}${verdict?`<div style="font-size:11.5px;color:#aab;margin-top:6px;line-height:1.4">${verdict}</div>`:""}</div>`;
+  }
+  el.innerHTML=html;
+}
+
 function renderWeeklyReport(){
   const r=getWeeklyReport();
   const card=document.getElementById("weekly-report-card");
@@ -3265,8 +3511,6 @@ Estructura: (1) cómo le fue en recomposición, (2) lo que hizo bien, (3) 1-2 aj
 function updateProgressUI(){
   renderWeeklyReport();
   // Weekly deficit summary
-  const days7=[];
-  for(let i=0;i<7;i++){const d=logicalNow();d.setDate(d.getDate()-i);days7.push(dateKey(d));}
   const wk=getWeekStatus();
   const bal=wk.pastSurplus;
   const wdc=document.getElementById("week-deficit-card");
@@ -3310,23 +3554,9 @@ function updateProgressUI(){
     wList.innerHTML=html;
   }
 
-  // Últimos 7 días → estadísticas
-  const past7=days7.slice(1).map(d=>lsGet("log-"+d)).filter(l=>l&&l.meals&&l.meals.length>0);
-  const statsEl=document.getElementById("weekly-stats");
+  // 📊 Promedios en 3 periodos (7 días · 30 días · total). Solo cuentan los días con comida registrada.
   const daysEl=document.getElementById("days-list");
-  if(past7.length===0){
-    statsEl.innerHTML=`<div style="padding:18px;text-align:center;border-radius:14px;background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.08);color:#555;font-size:13px">Aún no hay historial esta semana.</div>`;
-  } else {
-    const avgCal=Math.round(past7.reduce((s,l)=>s+l.totalCalories,0)/past7.length);
-    const avgProt=Math.round(past7.reduce((s,l)=>s+l.totalProtein,0)/past7.length);
-    const stats=[
-      {label:"Cal. promedio",value:`${avgCal} kcal`,good:avgCal<=tgtCal()+100},
-      {label:"Proteína prom.",value:`${avgProt}g`,good:avgProt>=tgtProt()*.8},
-      {label:"Días gym",value:`${past7.filter(l=>l.gymDone).length} / ${past7.length}`,good:past7.filter(l=>l.gymDone).length>=Math.ceil(past7.length*.4)},
-      {label:"Días alcohol",value:`${past7.filter(l=>l.drankAlcohol).length} / ${past7.length}`,good:past7.filter(l=>l.drankAlcohol).length<=2},
-    ];
-    statsEl.innerHTML=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">${stats.map(s=>`<div class="card" style="padding:14px 16px"><div style="font-size:11px;color:#888;margin-bottom:6px">${s.label}</div><div style="font-size:20px;font-weight:800;color:${s.good?"#63ffb4":"#ffa94d"}">${s.value}</div></div>`).join("")}</div>`;
-  }
+  renderStats();
   // Todo el historial: escanea todas las claves log-YYYY-MM-DD en localStorage (excluye hoy)
   let allHistory=[];
   try{
@@ -3335,7 +3565,7 @@ function updateProgressUI(){
       .filter(k=>/^log-\d{4}-\d{2}-\d{2}$/.test(k)&&k!==todayKeyStr)
       .sort().reverse()
       .map(k=>lsGet(k))
-      .filter(l=>l&&l.date&&l.meals&&l.meals.length>0);
+      .filter(l=>l&&l.date&&isLoggedDay(l));
   }catch(e){}
   if(allHistory.length===0){
     daysEl.innerHTML=`<div style="padding:18px;text-align:center;border-radius:14px;background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.08);color:#555;font-size:13px">Aún no hay historial. Sigue usando la app.</div>`;
@@ -3348,7 +3578,7 @@ function updateProgressUI(){
         </div>
         <div style="text-align:right">
           <div style="font-size:13px;font-weight:700;color:${l.totalCalories<=dayBudget(l)+100?"#63ffb4":"#ff6464"}">${l.totalCalories} kcal</div>
-          <div style="font-size:11px;color:#888">${l.totalProtein}g prot.</div>
+          <div style="font-size:11px;color:${l.totalProtein>=dayProtTarget(l)*.9?"#63ffb4":"#888"}">${l.totalProtein}g prot.${l.totalProtein>=dayProtTarget(l)*.9?" ✓":""}</div>
         </div>
       </div>`).join("");
   }

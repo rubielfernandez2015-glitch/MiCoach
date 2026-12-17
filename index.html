@@ -47,6 +47,10 @@ select.field-input option{background:#1c1c22;color:#eee}
 .qbtn{flex:1;padding:10px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:#aaa;font-size:13px;font-weight:600}
 /* "ver más" / "ver menos" según el desplegable esté cerrado o abierto */
 details[open] > summary .vm-more, details:not([open]) > summary .vm-less{display:none}
+.uchip{padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#ccc;font-size:12px}
+.qitem{display:flex;align-items:stretch;border-radius:12px;background:rgba(99,255,180,.06);border:1px solid rgba(99,255,180,.18);overflow:hidden;max-width:100%}
+.qitem .qadd{padding:7px 10px;text-align:left;color:#ddd;font-size:12px;min-width:0;background:none}
+.qitem .qfav{padding:0 10px;border-left:1px solid rgba(99,255,180,.18);font-size:14px;background:none;color:#ffd166}
 .qbtn.sel{background:rgba(99,255,180,.12);border-color:rgba(99,255,180,.4);color:#63ffb4}
 details summary{list-style:none;outline:none;cursor:pointer}
 details summary::-webkit-details-marker{display:none}
@@ -269,8 +273,10 @@ details[open] summary .chev{transform:rotate(90deg)}
 <div id="modal-log" class="modal-overlay" onclick="if(event.target===this)closeLog()">
   <div class="modal-box">
     <div id="log-title" style="font-size:17px;font-weight:700;margin-bottom:4px">Registrar comida</div>
+    <div id="log-quick"></div>
     <div class="field-label">Descripción</div>
     <input class="field-input" id="log-desc" placeholder="Ej: 5 galletas de sal con leche condensada">
+    <div id="log-units" style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px"></div>
     <div id="log-offline" style="display:none;margin-top:6px;padding:8px 12px;border-radius:10px;background:rgba(255,169,77,.08);border:1px solid rgba(255,169,77,.3);font-size:12px;color:#ffa94d">📴 Sin conexión: guárdala igual. Queda marcada ⏳ y la calculo sola cuando vuelva internet.</div>
     <button id="log-calc-btn" onclick="calcLogMeal()" style="width:100%;padding:11px;margin-top:6px;border-radius:12px;background:rgba(99,255,180,.1);border:1px solid rgba(99,255,180,.25);color:#63ffb4;font-size:13px;font-weight:600">🧮 Calcular calorías y proteína</button>
     <div id="log-portion"></div>
@@ -447,7 +453,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 // PROFILE & CONSTANTS
 // ══════════════════════════════════════════════════════
 // PROFILE editable: arranca con estos valores por defecto y se sobreescribe con lo guardado.
-const APP_VERSION = "2026-12-17.2009"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
+const APP_VERSION = "2026-12-17.2039"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
 const PROFILE = Object.assign({
   name:"Rubiel", age:34, weight:83.4, height:180,
   startWeight:83.4, startDate:"2026-06-08",
@@ -3187,10 +3193,11 @@ function openLog(){
   setLogQuality("media");
   resetPortion("log");
   document.getElementById("log-offline").style.display=navigator.onLine?"none":"block";
+  renderQuickLog();
   document.getElementById("modal-log").classList.add("open");
   document.getElementById("log-desc").focus();
 }
-function closeLog(){editingPlanId=null;editingMealIdx=null;document.getElementById("modal-log").classList.remove("open");}
+function closeLog(){editingPlanId=null;editingMealIdx=null;document.getElementById("modal-log").classList.remove("open");document.getElementById("log-quick").innerHTML="";}
 
 function editMeal(idx){
   const m=todayLog.meals[idx];if(!m)return;
@@ -3248,6 +3255,74 @@ async function saveMeal(){
   editingPlanId=null;editingMealIdx=null;
   closeLog();updateTodayUI();
 }
+
+// ══════════════════════════════════════════════════════
+// REGISTRO RÁPIDO: chips de medida + recientes/favoritos
+// ══════════════════════════════════════════════════════
+// Los chips escriben la medida en la descripción (tú solo pones el producto). Los rápidos registran
+// con un toque usando las calorías ya calculadas la última vez: sin IA, al instante y sin internet.
+const UNIT_CHIPS=[["100 ml","100 ml de"],["250 ml","250 ml de"],["500 ml","500 ml de"],["1 vaso","1 vaso de"],["1 lata","1 lata de"],
+  ["1 cdta (postre)","1 cucharadita de"],["1 cda (sopera)","1 cucharada sopera de"],["1 puñado","1 puñado de"],["1 pizca","1 pizca de"],["1 unidad","1"]];
+function insertUnit(i){
+  const el=document.getElementById("log-desc");
+  let v=el.value.replace(/\s+$/,"");
+  if(v&&!/[,+]$/.test(v)) v+=",";
+  el.value=(v?v+" ":"")+UNIT_CHIPS[i][1]+" ";
+  el.focus(); el.setSelectionRange(el.value.length,el.value.length);
+  el.dispatchEvent(new Event("input"));
+}
+const normDesc=d=>String(d||"").toLowerCase().replace(/\s+/g," ").trim();
+function favMeals(){ return lsGet("fav-meals")||[]; }
+let _quickItems=[];
+function renderQuickLog(){
+  document.getElementById("log-units").innerHTML=UNIT_CHIPS.map((u,i)=>`<button type="button" class="uchip" onclick="insertUnit(${i})">${u[0]}</button>`).join("");
+  // Recientes: extras (no del plan) ya calculados de las últimas 3 semanas, los más repetidos primero.
+  const favs=favMeals(), favKeys=new Set(favs.map(f=>normDesc(f.description))), rec={};
+  for(let back=0;back<21;back++){
+    const d=new Date(todayKey()+"T12:00:00"); d.setDate(d.getDate()-back);
+    const log=back===0?todayLog:lsGet("log-"+dateKey(d));
+    (log&&log.meals||[]).forEach(m=>{
+      if(m.planId||m.pending||!(m.calories>0)||m.description.length>90) return;
+      const k=normDesc(m.description); if(favKeys.has(k)) return;
+      if(!rec[k]) rec[k]={description:m.description,calories:m.calories,protein:m.protein,quality:m.quality,n:0,last:back};
+      rec[k].n++;
+    });
+  }
+  const recents=Object.values(rec).sort((a,b)=>b.n-a.n||a.last-b.last).slice(0,6);
+  _quickItems=[...favs.map(f=>({...f,fav:true})),...recents];
+  document.getElementById("log-quick").innerHTML=_quickItems.length?`<div class="field-label" style="margin-top:8px">⚡ Rápido — un toque y queda registrado</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${_quickItems.map((q,i)=>`<div class="qitem"><button type="button" class="qadd" onclick="quickAdd(${i})">${escHtml(q.description)} <span style="color:#ffa94d">· ${q.calories} kcal</span></button><button type="button" class="qfav" onclick="toggleFav(${i})" title="${q.fav?"Quitar de favoritos":"Guardar en favoritos"}">${q.fav?"★":"☆"}</button></div>`).join("")}</div>`:"";
+}
+function toggleFav(i){
+  const q=_quickItems[i]; if(!q) return;
+  let favs=favMeals(); const k=normDesc(q.description);
+  if(q.fav) favs=favs.filter(f=>normDesc(f.description)!==k);
+  else favs.push({description:q.description,calories:q.calories,protein:q.protein,quality:q.quality||"media"});
+  lsSet("fav-meals",favs); renderQuickLog();
+}
+let _undoMeal=null, _toastTimer=null;
+function quickAdd(i){
+  const q=_quickItems[i]; if(!q) return;
+  const now=new Date(), meal={time:now.getHours()+":"+(now.getMinutes()<10?"0":"")+now.getMinutes(),description:q.description,calories:q.calories,protein:q.protein,quality:q.quality||"media"};
+  todayLog.meals.push(meal); todayLog.totalCalories+=meal.calories; todayLog.totalProtein+=meal.protein;
+  lsSet("log-"+todayKey(),todayLog); closeLog(); updateTodayUI();
+  _undoMeal=meal;
+  showToast(`✅ ${escHtml(meal.description)} · ${meal.calories} kcal · ${meal.protein} g prot.`,"undoQuickAdd()");
+}
+function undoQuickAdd(){
+  const i=todayLog.meals.indexOf(_undoMeal); if(i<0) return;
+  todayLog.totalCalories-=_undoMeal.calories; todayLog.totalProtein-=_undoMeal.protein;
+  todayLog.meals.splice(i,1); _undoMeal=null;
+  lsSet("log-"+todayKey(),todayLog); updateTodayUI(); hideToast();
+}
+function showToast(html,undoFn){
+  let t=document.getElementById("toast");
+  if(!t){t=document.createElement("div");t.id="toast";t.style.cssText="position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);width:calc(100% - 32px);max-width:448px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:#1c1c22;border:1px solid rgba(99,255,180,.3);color:#ddd;font-size:13px;z-index:999;box-shadow:0 8px 24px rgba(0,0,0,.5)";document.body.appendChild(t);}
+  t.innerHTML=`<span style="flex:1;min-width:0">${html}</span>`+(undoFn?`<button onclick="${undoFn}" style="flex-shrink:0;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);color:#9fd0ff;font-size:12px;font-weight:600">Deshacer</button>`:"");
+  t.style.display="flex";
+  clearTimeout(_toastTimer); _toastTimer=setTimeout(hideToast,6000);
+}
+function hideToast(){ const t=document.getElementById("toast"); if(t) t.style.display="none"; }
 
 // ══════════════════════════════════════════════════════
 // COMIDAS SIN CALCULAR (registradas sin internet)

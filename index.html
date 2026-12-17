@@ -228,8 +228,11 @@ details[open] summary .chev{transform:rotate(90deg)}
 
   <div class="section-label">📊 Tus promedios</div>
   <div id="weekly-stats"></div>
-  <div class="section-label" style="margin-top:16px">Todo el historial</div>
-  <div id="days-list"></div>
+  <!-- Plegado por defecto: lista larga, solo se abre para revisar un día -->
+  <details style="margin-top:16px">
+    <summary class="section-label" style="cursor:pointer">📅 Todo el historial, día por día <span id="days-count" style="font-weight:400;color:#666"></span> ▾</summary>
+    <div id="days-list" style="margin-top:8px"></div>
+  </details>
 </div>
 
 <!-- RECETAS -->
@@ -899,7 +902,7 @@ let gymPickerOpen=false;
 function toggleGymPicker(){ gymPickerOpen=!gymPickerOpen; updateTodayUI(); }
 function pickGym(t){
   if(t) lsSet("gym-choice-"+todayKey(),t); else localStorage.removeItem("gym-choice-"+todayKey());
-  if(t) todayLog.gymSkipped=false;
+  if(t) unskipGymToday();
   lsSet("log-"+todayKey(),todayLog);
   gymPickerOpen=false; updateTodayUI();
 }
@@ -2162,7 +2165,7 @@ function togglePlanExercise(){
     return; // descanso: nada que marcar
   } else {
     todayLog.gymDone=!todayLog.gymDone;
-    if(todayLog.gymDone){todayLog.exercised=true;todayLog.gymSkipped=false;todayLog.exerciseCal=WORKOUTS[wt]?.calBurn||300;todayLog.gymType=wt;}
+    if(todayLog.gymDone){unskipGymToday();todayLog.exercised=true;todayLog.exerciseCal=WORKOUTS[wt]?.calBurn||300;todayLog.gymType=wt;}
     else delete todayLog.gymType;
   }
   lsSet("log-"+todayKey(),todayLog);updateTodayUI();
@@ -2921,17 +2924,28 @@ function onFridgePhoto(e){
   });
 }
 
+// Deshace un "No fui al gym" de HOY (si lo había): resta esa saltada y quita la recuperación que se programó.
+function unskipGymToday(){
+  if(!todayLog.gymSkipped) return;
+  todayLog.gymSkipped=false;
+  lsSet("gym-skips-"+getWeekKey(),Math.max(0,(lsGet("gym-skips-"+getWeekKey())||0)-1));
+  if(todayLog.skipMovedTo){ localStorage.removeItem("gym-override-"+todayLog.skipMovedTo); delete todayLog.skipMovedTo; }
+}
+
 function modSkipGym(){
   const wt=getTodayWorkoutType();
+  const already=todayLog.gymSkipped;                       // tocarlo 2 veces no cuenta 2 saltadas
   todayLog.gymSkipped=true;
-  lsSet("log-"+todayKey(),todayLog);
+  if(todayLog.gymDone){ todayLog.gymDone=false; delete todayLog.gymType; } // "no fui" corrige un "fui" previo
   lsSet("gym-recovered-"+todayKey(),true); // ya gestionado: evita que el catch-up lo duplique mañana
   // Increment skips this week
-  const sk=(lsGet("gym-skips-"+getWeekKey())||0)+1;
+  const sk=(lsGet("gym-skips-"+getWeekKey())||0)+(already?0:1);
   lsSet("gym-skips-"+getWeekKey(),sk);
   // Reprograma el entreno al próximo día libre (desde mañana)
-  const moved=isGymType(wt)?rescheduleWorkout(wt,1):null;
-  const movedTxt=moved?`Lo reprogramé para el ${moved.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}.`:"Esta semana ya no queda día libre para recuperarlo; el lunes arrancan de nuevo las 5 rutinas.";
+  const moved=(isGymType(wt)&&!already)?rescheduleWorkout(wt,1):null;
+  if(moved) todayLog.skipMovedTo=dateKey(moved);
+  lsSet("log-"+todayKey(),todayLog);
+  const movedTxt=already?(todayLog.skipMovedTo?`Ya estaba reprogramado para el ${dayNameOf(todayLog.skipMovedTo)}.`:"Ya lo tenías marcado."):moved?`Lo reprogramé para el ${moved.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}.`:"Esta semana ya no queda día libre para recuperarlo; el lunes arrancan de nuevo las 5 rutinas.";
   closeModify();
   updateTodayUI();
   renderMsg("assistant",`❌ Gym de hoy marcado como saltado. ${movedTxt}\n\n${sk>=2?"⚠️ Llevas "+sk+" sesiones saltadas esta semana. La próxima es prioritaria — no puede fallar.":"✅ No pasa nada, lo recuperas. Asegúrate de ir el día reprogramado."}\n\nHoy sin el extra calórico del gym (${WORKOUTS[wt]?.calBurn||300} kcal menos disponibles). Mantén la comida ligera esta noche.`,null,true);
@@ -2939,13 +2953,11 @@ function modSkipGym(){
 }
 
 function modDidGym(){
-  todayLog.gymDone=true;todayLog.exercised=true;todayLog.gymSkipped=false;
+  unskipGymToday(); // solo resta una saltada si HOY habías marcado "No fui"
+  todayLog.gymDone=true;todayLog.exercised=true;
   const wt=getTodayWorkoutType();
   todayLog.exerciseCal=WORKOUTS[wt]?.calBurn||300;
   if(isGymType(wt)) todayLog.gymType=wt;
-  // Reduce skips count
-  const sk=Math.max(0,(lsGet("gym-skips-"+getWeekKey())||0)-1);
-  lsSet("gym-skips-"+getWeekKey(),sk);
   lsSet("log-"+todayKey(),todayLog);
   closeModify();updateTodayUI();
   renderMsg("assistant",`✅ ¡Gym hecho! +${todayLog.exerciseCal} kcal disponibles hoy.\n\nTienes ${Math.max(0,getTotalCalBudget()-todayLog.totalCalories)} kcal restantes. Aprovecha para meter proteína extra en tu próxima comida.`,null,true);
@@ -3570,6 +3582,7 @@ function updateProgressUI(){
   if(allHistory.length===0){
     daysEl.innerHTML=`<div style="padding:18px;text-align:center;border-radius:14px;background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.08);color:#555;font-size:13px">Aún no hay historial. Sigue usando la app.</div>`;
   } else {
+    document.getElementById("days-count").textContent=`(${allHistory.length} día${allHistory.length===1?"":"s"})`;
     daysEl.innerHTML=allHistory.map(l=>`
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding:10px 16px">
         <div>

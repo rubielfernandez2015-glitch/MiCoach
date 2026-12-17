@@ -29,6 +29,8 @@ input::placeholder,textarea::placeholder{color:#555}
 .modal-overlay.open{display:flex}
 .modal-box{background:#141418;border-radius:24px 24px 0 0;padding:22px;width:100%;max-width:480px;border:1px solid rgba(255,255,255,.08);padding-bottom:max(22px,env(safe-area-inset-bottom));max-height:85svh;overflow-y:auto}
 .field-label{font-size:12px;color:#888;margin-bottom:6px;margin-top:12px}
+select.field-input{color-scheme:dark;color:#eee}
+select.field-input option{background:#1c1c22;color:#eee}
 .field-input{width:100%;padding:11px 14px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);font-size:14px;margin-bottom:4px}
 .btn-primary{width:100%;padding:14px;background:linear-gradient(135deg,#63ffb4,#3dd68c);border-radius:14px;color:#0a0a0f;font-size:15px;font-weight:700;margin-top:12px}
 .btn-secondary{width:100%;padding:13px;border-radius:14px;font-size:14px;font-weight:600;margin-top:8px}
@@ -3022,6 +3024,7 @@ const MEAT_WORDS=[["muslo",/muslo/],["salmon",/salm[oó]n/],["atun",/at[uú]n/],
   ["huevo",/huevo/],["whey",/batido|whey|prote[ií]na en polvo|shake/]];
 const meatCooked={log:false,pc:false}, meatInfo={log:null,pc:null}, meatManual={log:false,pc:false};
 const plateBase={log:null,pc:null}, plateRest={log:null,pc:null}; // plato sin gramos · resto calculado por la IA
+const lastAiRest={log:false,pc:false}, restTimer={log:null,pc:null};
 const PX_FIELDS={log:{desc:"log-desc",cal:"log-cal",prot:"log-prot"},pc:{desc:"pc-name",cal:"pc-cal",prot:"pc-prot"}};
 const pxEl=(px,f)=>document.getElementById(PX_FIELDS[px][f]);
 const numOrNull=v=>v===""?null:Number(v);
@@ -3044,9 +3047,13 @@ function resetPortion(px){
   const box=document.getElementById(px+"-portion");if(!box)return;
   if(!box.innerHTML){
     box.innerHTML=portionHtml(px);
-    pxEl(px,"desc").addEventListener("input",()=>autoMeatType(px));
+    pxEl(px,"desc").addEventListener("input",()=>{
+      autoMeatType(px);
+      if(plateRest[px]){plateRest[px]=null;fillMeatFields(px);}
+      scheduleRestCalc(px);
+    });
   }
-  meatInfo[px]=null;meatManual[px]=false;plateBase[px]=null;plateRest[px]=null;
+  meatInfo[px]=null;meatManual[px]=false;plateBase[px]=null;plateRest[px]=null;clearTimeout(restTimer[px]);
   document.getElementById(px+"-grams").value="";
   setMeatCooked(px,false);autoMeatType(px,true);
 }
@@ -3078,7 +3085,7 @@ function calcMeat(px){
   if(!(q>0)){
     // Sin gramos: vuelve a los números del plato tal cual (foto / cálculo / a mano)
     if(meatInfo[px]&&plateBase[px]){pxEl(px,"cal").value=plateBase[px].cal??"";pxEl(px,"prot").value=plateBase[px].prot??"";}
-    meatInfo[px]=null;plateRest[px]=null;
+    meatInfo[px]=null;plateRest[px]=null;clearTimeout(restTimer[px]);
     res.textContent="Ej: cocinaste 1 kg de pescado y comiste la mitad → escribe 500.";
     return;
   }
@@ -3088,6 +3095,16 @@ function calcMeat(px){
   else{const ck=meatCooked[px]&&!f.noState;prot=f.v[ck?2:0]*q/100;kcal=f.v[ck?3:1]*q/100;txt=`${q} g de ${f.n.toLowerCase()}${f.noState?"":(ck?" (peso cocido)":" (peso crudo)")}`;}
   meatInfo[px]={prot:Math.round(prot),kcal:Math.round(kcal),txt};
   fillMeatFields(px);
+  scheduleRestCalc(px);
+}
+// El resto del plato (arroz, frijoles…) no depende de los gramos: se pide a la IA UNA vez, sola,
+// al dejar de escribir. Cambiar gramos, crudo/cocido o el tipo ya no necesita recalcular.
+function scheduleRestCalc(px){
+  clearTimeout(restTimer[px]);
+  if(!meatInfo[px]||plateRest[px]||!(pxEl(px,"desc").value||"").trim()||!getApiKey()) return;
+  restTimer[px]=setTimeout(()=>{
+    if(meatInfo[px]&&!plateRest[px]) (px==="log"?calcLogMeal():recalcPhotoName());
+  },1200);
 }
 // Calorías/proteína = carne pesada + resto del plato (si la IA ya lo calculó).
 function fillMeatFields(px){
@@ -3097,16 +3114,19 @@ function fillMeatFields(px){
   c.value=r?m.kcal+r.cal:Math.max(m.kcal,(b&&b.cal)||0);
   const btn=px==="log"?"🧮 Calcular":(photoConfirmData&&photoConfirmData.cal?"🔄 Recalcular":"🔄 Calcular");
   document.getElementById(px+"-meat-res").innerHTML=`= <b style="color:#63ffb4">${m.prot} g de proteína</b> y ~${m.kcal} kcal de la carne.`+
-    (r?` + resto del plato: ${r.prot} g · ${r.cal} kcal.`:` Toca ${btn} para sumar el resto del plato (arroz, frijoles…).`);
+    (r?` + resto del plato: ${r.prot} g · ${r.cal} kcal.`:((pxEl(px,"desc").value||"").trim()&&getApiKey()?" ⏳ Sumando el resto del plato…":` Escribe qué más lleva el plato y toca ${btn}.`));
 }
 // Prompt para la IA cuando ya hay gramos: que calcule SOLO lo que no es la carne.
 function mealRestPrompt(px,desc){
-  const m=meatInfo[px];if(!m)return null;
+  const m=meatInfo[px];lastAiRest[px]=!!m;if(!m)return null;
   return `Comida: "${desc}". Ya calculé aparte ${m.txt} (${m.prot} g de proteína, ${m.kcal} kcal). Estima SOLO el resto del plato (arroz, frijoles, pan, aceite, salsas, bebidas), SIN contar esa carne. Si no hay nada más, pon 0. Evalúa la calidad del plato completo. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
 }
 // Tras calcular con la IA: con gramos, lo que devolvió es el resto del plato; sin gramos, el plato entero.
 function afterAiCalc(px){
   const v={cal:numOrNull(pxEl(px,"cal").value)||0,prot:numOrNull(pxEl(px,"prot").value)||0};
+  if(lastAiRest[px]&&!meatInfo[px]){ // pediste "solo el resto" pero ya borraste los gramos: vuelve al plato
+    const b=plateBase[px]; pxEl(px,"cal").value=b?.cal??""; pxEl(px,"prot").value=b?.prot??""; return;
+  }
   if(meatInfo[px]){plateRest[px]=v;fillMeatFields(px);}
   else plateBase[px]=v;
 }

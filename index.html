@@ -2464,6 +2464,9 @@ function setPhotoConfirmQuality(q){
 async function confirmPhotoMeal(){
   if(!photoConfirmData)return;
   if(needsRestCalc("pc")) await recalcPhotoName(); // gramos puestos sin calcular el resto del plato
+  // Cambiaste la descripción de la foto (detalles) sin tocar 🔄 y sin cambiar los números a mano: recalcula con ella
+  else if(!meatInfo.pc&&photoConfirmData.name&&(document.getElementById("pc-name").value||"").trim()!==photoConfirmData.name
+    &&parseInt(document.getElementById("pc-cal").value)===photoConfirmData.cal&&getApiKey()&&navigator.onLine) await recalcPhotoName();
   // Modo ✍️: si escribió la comida pero no calculó, calcula antes de guardar
   if(!document.getElementById("pc-cal").value){
     if(!(document.getElementById("pc-name").value||"").trim()){alert("Escribe qué comiste.");return;}
@@ -2503,6 +2506,7 @@ async function recalcPhotoName(){
       if(!isNaN(cal)) document.getElementById("pc-cal").value=cal;
       if(!isNaN(prot)) document.getElementById("pc-prot").value=prot;
       if(o.calidad||o.quality) setPhotoConfirmQuality(normQuality(o.calidad||o.quality));
+      if(photoConfirmData&&!meatInfo.pc) Object.assign(photoConfirmData,{name,cal:parseInt(document.getElementById("pc-cal").value)||0});
       afterAiCalc("pc");
     }
   }catch(e){alert("Error calculando: "+e.message);}
@@ -3089,6 +3093,10 @@ const PROT_FOODS={
   huevo:{n:"Huevos",unit:"huevo(s)",v:[6.3,72]},
   whey:{n:"Proteína en polvo",unit:"medida(s)",v:[24,120]}
 };
+// Huevo según tamaño (USDA): [proteína, kcal] por unidad, entero (w) y solo clara (c). Clara small ≈ 14 kcal vs entero ≈ 54.
+const EGG_SIZES={s:{n:"Small",w:[4.8,54],c:[3.0,14]},m:{n:"Mediano",w:[5.5,63],c:[3.2,15]},l:{n:"Grande",w:[6.3,72],c:[3.6,17]},xl:{n:"XL",w:[7.0,80],c:[4.0,19]}};
+const eggSize=()=>{const z=lsGet("egg-size");return EGG_SIZES[z]?z:"l";};
+const eggWhites=px=>parseFloat(String(document.getElementById(px+"-whites")?.value||"").replace(",","."))||0;
 // Elige el tipo solo según lo que escribas (lo más específico primero).
 const MEAT_WORDS=[["muslo",/muslo/],["salmon",/salm[oó]n/],["atun",/at[uú]n/],["molleja",/molleja/],["higado",/h[ií]gado/],
   ["camaron",/camar[oó]n/],["pescado",/pescado|tilapia|merluza|corvina|bagre|mojarra|pargo|bacalao/],["pechuga",/pechuga|pollo/],
@@ -3106,7 +3114,12 @@ function portionHtml(px){
     <div style="font-size:12.5px;font-weight:600;color:#63ffb4;margin-bottom:6px">🥩 Carne o pescado que comiste <span style="font-weight:400;color:#777">(opcional, más exacto)</span></div>
     <div style="display:flex;gap:6px">
       <select id="${px}-meat" class="field-input" style="flex:1.5;margin:0;padding:10px" onchange="meatManual['${px}']=true;onMeatType('${px}')">${Object.entries(PROT_FOODS).map(([k,f])=>`<option value="${k}">${f.n}</option>`).join("")}</select>
-      <div style="flex:1;position:relative"><input id="${px}-grams" class="field-input" type="number" inputmode="decimal" placeholder="0" oninput="calcMeat('${px}')" style="margin:0;padding-right:28px"><span id="${px}-unit" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:12px;color:#777">g</span></div>
+      <div style="flex:1;position:relative"><input id="${px}-grams" class="field-input" type="number" inputmode="decimal" placeholder="0" oninput="this.dataset.typed=1;calcMeat('${px}')" style="margin:0;padding-right:28px"><span id="${px}-unit" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:12px;color:#777">g</span></div>
+    </div>
+    <div id="${px}-egg-row" style="display:none;margin-top:6px">
+      <div style="display:flex;gap:6px;align-items:center"><span style="flex:1.5;font-size:12px;color:#aaa">+ solo claras</span>
+        <div style="flex:1;position:relative"><input id="${px}-whites" class="field-input" type="number" inputmode="numeric" placeholder="0" oninput="this.dataset.typed=1;calcMeat('${px}')" style="margin:0;padding-right:28px"><span style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:12px;color:#777">claras</span></div></div>
+      <div id="${px}-egg-size" style="display:flex;gap:6px;margin-top:6px">${Object.entries(EGG_SIZES).map(([z,e])=>`<button type="button" class="qbtn" data-z="${z}" onclick="setEggSize('${px}','${z}')" style="padding:7px;font-size:12px">${e.n}</button>`).join("")}</div>
     </div>
     <div id="${px}-state-row" style="display:flex;gap:6px;margin-top:6px">
       <button type="button" class="qbtn" data-s="crudo" onclick="setMeatCooked('${px}',false)" style="padding:7px;font-size:12px">Crudo (peso del paquete)</button>
@@ -3128,8 +3141,8 @@ function resetPortion(px){
   }
   meatInfo[px]=null;meatManual[px]=false;plateBase[px]=null;plateRest[px]=null;clearTimeout(restTimer[px]);
   riceOn[px]=false;kitFromCook[px]=true;
-  document.getElementById(px+"-grams").value="";
-  setMeatCooked(px,false);autoMeatType(px,true);renderKitBox(px);
+  ["grams","whites"].forEach(f=>{const el=document.getElementById(px+"-"+f);el.value="";delete el.dataset.typed;});
+  setMeatCooked(px,false);setEggSize(px,eggSize(),true);autoMeatType(px,true);renderKitBox(px);
 }
 // Tipo de carne según la descripción (si no lo elegiste tú a mano).
 function autoMeatType(px,force){
@@ -3139,6 +3152,26 @@ function autoMeatType(px,force){
   const sel=document.getElementById(px+"-meat");
   const k=hit?hit[0]:(force?"pechuga":sel.value);
   if(sel.value!==k||force){sel.value=k;onMeatType(px);}
+  if(k==="huevo") eggsFromDesc(px,t);
+}
+// "5 huevos small, 2 enteros y 3 claras" en la descripción → rellena enteros, claras y tamaño
+// (lo que ya escribiste tú a mano en las casillas no se toca).
+function eggsFromDesc(px,t){
+  const W={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8};
+  const num=re=>{const m=t.match(new RegExp("(\\d+|"+Object.keys(W).join("|")+")\\s*"+re));return m?(W[m[1]]||parseInt(m[1])):null;};
+  const cl=num("claras?"), whole=num("(huevos?\\s*)?enteros?"), tot=num("huevos?");
+  const en=whole!=null?whole:tot!=null?(cl!=null&&tot>cl?tot-cl:tot):null;
+  const z=/\b(small|peque[ñn]os?)\b/.test(t)?"s":/\b(medianos?|medium)\b/.test(t)?"m":/\b(xl|extra ?grandes?|jumbo)\b/.test(t)?"xl":/\b(grandes?|large)\b/.test(t)?"l":null;
+  const g=document.getElementById(px+"-grams"), w=document.getElementById(px+"-whites");
+  if(z) setEggSize(px,z,true);
+  if(en!=null&&!g.dataset.typed) g.value=en;
+  if(cl!=null&&!w.dataset.typed) w.value=cl;
+  if(en!=null||cl!=null||z) calcMeat(px);
+}
+function setEggSize(px,z,quiet){
+  lsSet("egg-size",z); // se recuerda: si siempre compras small, queda small
+  document.querySelectorAll("#"+px+"-egg-size .qbtn").forEach(b=>b.classList.toggle("sel",b.dataset.z===z));
+  if(!quiet) calcMeat(px);
 }
 function setMeatCooked(px,cooked){
   meatCooked[px]=cooked;
@@ -3147,17 +3180,21 @@ function setMeatCooked(px,cooked){
 }
 function onMeatType(px){
   const f=PROT_FOODS[document.getElementById(px+"-meat").value];
-  document.getElementById(px+"-unit").textContent=f.unit?"uds":"g";
+  const egg=document.getElementById(px+"-meat").value==="huevo";
+  document.getElementById(px+"-unit").textContent=egg?"enteros":f.unit?"uds":"g";
+  document.getElementById(px+"-egg-row").style.display=egg?"block":"none";
   document.getElementById(px+"-state-row").style.display=(f.unit||f.noState)?"none":"flex";
   if(document.getElementById(px+"-grams").value) calcMeat(px);
 }
 // Al escribir los gramos: proteína y kcal de la carne al instante, sin botón.
 function calcMeat(px){
   const f=PROT_FOODS[document.getElementById(px+"-meat").value];
+  const egg=document.getElementById(px+"-meat").value==="huevo";
   const q=parseFloat(String(document.getElementById(px+"-grams").value).replace(",","."));
+  const cl=egg?eggWhites(px):0;
   const res=document.getElementById(px+"-meat-res");
   const rice=riceOn[px]&&kitchen().arroz>=1;
-  if(!(q>0)&&!rice){
+  if(!(q>0)&&!(cl>0)&&!rice){
     // Sin gramos: vuelve a los números del plato tal cual (foto / cálculo / a mano)
     if(meatInfo[px]&&plateBase[px]){pxEl(px,"cal").value=plateBase[px].cal??"";pxEl(px,"prot").value=plateBase[px].prot??"";}
     meatInfo[px]=null;plateRest[px]=null;clearTimeout(restTimer[px]);
@@ -3167,7 +3204,12 @@ function calcMeat(px){
   }
   if(!meatInfo[px]) plateBase[px]={cal:numOrNull(pxEl(px,"cal").value),prot:numOrNull(pxEl(px,"prot").value)};
   let prot=0,kcal=0,txt="";
-  if(!(q>0)){}
+  if(egg&&(q>0||cl>0)){
+    const e=EGG_SIZES[eggSize()], n=q>0?q:0;
+    prot=e.w[0]*n+e.c[0]*cl;kcal=e.w[1]*n+e.c[1]*cl;
+    txt=[n?`${n} huevo${n>1?"s":""} entero${n>1?"s":""}`:"",cl?`${cl} clara${cl>1?"s":""}`:""].filter(Boolean).join(" + ")+` (${e.n.toLowerCase()})`;
+  }
+  else if(!(q>0)){}
   else if(f.unit){prot=f.v[0]*q;kcal=f.v[1]*q;txt=`${q} ${f.unit} (${f.n.toLowerCase()})`;}
   else{const ck=meatCooked[px]&&!f.noState;prot=f.v[ck?2:0]*q/100;kcal=f.v[ck?3:1]*q/100;txt=`${q} g de ${f.n.toLowerCase()}${f.noState?"":(ck?" (peso cocido)":" (peso crudo)")}`;}
   if(rice){const d=kitDef("arroz");prot+=d.prot;kcal+=d.kcal;txt=(txt?txt+" + ":"")+"1 porción de arroz cocido sin aceite";}

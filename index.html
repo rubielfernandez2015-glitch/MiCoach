@@ -476,7 +476,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 // PROFILE & CONSTANTS
 // ══════════════════════════════════════════════════════
 // PROFILE editable: arranca con estos valores por defecto y se sobreescribe con lo guardado.
-const APP_VERSION = "2026-12-18.2206"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
+const APP_VERSION = "2026-12-18.2249"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
 const PROFILE = Object.assign({
   name:"Rubiel", age:34, weight:83.4, height:180,
   startWeight:83.4, startDate:"2026-06-08",
@@ -1652,7 +1652,7 @@ function updateTodayUI(){
   const exDone=isGymDay?todayLog.gymDone:(isMove?todayLog.cardioDone:false);
   const statusTxt=isGymDay?(todayLog.gymDone?"✅ Hecho":todayLog.gymSkipped?"Saltado":"Pendiente"):(isMove?(todayLog.cardioDone?"✅ Hecho":todayLog.moveSkipped?"⊘ Hoy no":"Pendiente"):"😴 Libre");
   const statusStyle=exDone?"background:rgba(99,255,180,.12);color:#63ffb4;border:1px solid rgba(99,255,180,.25)":((isGymDay&&todayLog.gymSkipped)||(isMove&&todayLog.moveSkipped))?"background:rgba(255,100,100,.1);color:#ff8080;border:1px solid rgba(255,100,100,.2)":"background:rgba(255,255,255,.05);color:#888;border:1px solid rgba(255,255,255,.08)";
-  let workoutHtml=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:${(workout.exercises.length>0||wType==='WALK')?10:0}px">
+  let workoutHtml=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:${(workout.exercises.length>0||wType==='WALK'||(isGymDay&&todayLog.gymSkipped))?10:0}px">
     <span style="font-size:24px">${workout.emoji}</span>
     <div style="flex:1;min-width:0">
       <div style="font-size:13px;color:#888;margin-bottom:2px">${dayLabel}</div>
@@ -1660,8 +1660,13 @@ function updateTodayUI(){
     </div>
     <div style="font-size:11px;padding:4px 10px;border-radius:20px;white-space:nowrap;${statusStyle}">${statusTxt}</div>
   </div>`;
+  // Marcaste "No fui al gym": la rutina se pliega y se dice a qué día pasó.
+  const gymSkippedToday=isGymDay&&todayLog.gymSkipped&&!todayLog.gymDone;
+  if(gymSkippedToday){
+    workoutHtml+=`<div style="padding:8px 12px;border-radius:10px;background:rgba(255,100,100,.06);border:1px solid rgba(255,100,100,.18);font-size:12px;color:#d9a">❌ Marcaste que hoy no fuiste.${todayLog.skipMovedTo?` La rutina ${wType} se recupera el <b>${dayNameOf(todayLog.skipMovedTo)}</b>.`:" Esta semana ya no queda día libre para recuperarla; el lunes arrancan las 5."} <button onclick="retakeGym()" style="font-size:11.5px;color:#9fd0ff;background:none;padding:0">↩︎ retomar</button></div>`;
+  }
   // ▾ Elegir otra rutina de las que faltan esta semana (o hacer gym en un día de caminata/descanso)
-  if(!isExtrema()&&!todayLog.gymDone){
+  if(!isExtrema()&&!todayLog.gymDone&&!gymSkippedToday){
     const pend=gymPending(), opts=pend.filter(t=>t!==wType);
     if(opts.length||gymChoice){
       workoutHtml+=`<button onclick="toggleGymPicker()" style="width:100%;margin-bottom:10px;padding:8px;border-radius:10px;background:rgba(99,255,180,.06);border:1px solid rgba(99,255,180,.18);color:#63ffb4;font-size:12px;font-weight:600">${isGymDay?"Cambiar rutina":"🏋️ ¿Ir al gym hoy? Elige rutina"} ${gymPickerOpen?"▴":"▾"}</button>`;
@@ -1685,7 +1690,7 @@ function updateTodayUI(){
     const tk=todayKey(), to=weekDayKeys().find(k=>{const e=moveExtra(k);return e&&e.from===tk;});
     workoutHtml+=`<div style="margin-top:8px;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:12px;color:#aab">⊘ Marcaste que hoy no la hiciste.${to?` Se recupera el <b>${dayNameOf(to)}</b>.`:isExtrema()?" Esta semana ya no queda día para recuperarla, sin culpa.":""} <button onclick="toggleSkipMove()" style="font-size:11.5px;color:#9fd0ff;background:none;padding:0">↩︎ retomar</button></div>`;
   }
-  if(workout.exercises.length>0){
+  if(workout.exercises.length>0&&!gymSkippedToday){
     workoutHtml+=`<div style="border-top:1px solid rgba(255,255,255,.06);padding-top:10px">`;
     workout.exercises.forEach((e,i)=>{
       const hidden=i>=4&&!workoutExpanded;
@@ -1733,7 +1738,7 @@ function updateTodayUI(){
 
   // Badges
   const bej=document.getElementById("badge-ej");
-  bej.innerHTML=`<div style="font-size:20px">${todayLog.gymDone?"🏋️":todayLog.cardioDone?"🚶":"⬜"}</div><div style="font-size:11px;margin-top:4px;color:${todayLog.gymDone||todayLog.cardioDone?"#63ffb4":"#666"}">${todayLog.gymDone?"Gym ✓":todayLog.cardioDone?"Cardio ✓":"Sin ejercicio"}</div>`;
+  bej.innerHTML=`<div style="font-size:20px">${todayLog.gymDone?"🏋️":todayLog.cardioDone?"🚶":gymSkippedToday?"❌":"⬜"}</div><div style="font-size:11px;margin-top:4px;color:${todayLog.gymDone||todayLog.cardioDone?"#63ffb4":gymSkippedToday?"#ff8080":"#666"}">${todayLog.gymDone?"Gym ✓":todayLog.cardioDone?"Cardio ✓":gymSkippedToday?"No fui al gym":"Sin ejercicio"}</div>`;
   bej.style.background=todayLog.gymDone||todayLog.cardioDone?"rgba(99,255,180,.08)":"rgba(255,255,255,.03)";
   bej.style.borderColor=todayLog.gymDone||todayLog.cardioDone?"rgba(99,255,180,.3)":"rgba(255,255,255,.07)";
 
@@ -2027,7 +2032,8 @@ function renderPlan(){
   const ex=planExerciseInfo();
   const isMove=(ex.kind==='walk'||ex.kind==='home');
   const moveSkipped=isMove&&!!todayLog.moveSkipped;
-  const trackEx=ex.kind!=='rest'&&!moveSkipped; // "no lo hice" sale del %, como una comida saltada
+  const gymSkipped=ex.kind==='gym'&&!!todayLog.gymSkipped&&!todayLog.gymDone; // "No fui al gym" (aquí o en ✏️ Modificar)
+  const trackEx=ex.kind!=='rest'&&!moveSkipped&&!gymSkipped; // "no lo hice" sale del %, como una comida saltada
   const extra=isExtrema()?moveExtra(todayKey()):null; // recuperación asignada a hoy
   const meals=dailyPlan.meals||[];
   const required=meals.filter(s=>!s.optional&&!isMealSkipped(s.id)); // opcional y saltadas no cuentan en el %
@@ -2065,8 +2071,16 @@ function renderPlan(){
       <div style="font-size:11.5px;color:#777;margin-top:2px">Hoy no lo hiciste${isExtrema()?" · se recupera más adelante en la semana":""}</div></div>
       <button onclick="toggleSkipMove()" style="font-size:11px;color:#9fd0ff;background:none;padding:0;flex-shrink:0">↩︎ retomar</button>
     </div>`;
+  } else if(gymSkipped){
+    html+=`<div class="card" style="display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:8px;opacity:.55">
+      <div style="width:26px;height:26px;border-radius:8px;flex-shrink:0;border:2px solid rgba(255,100,100,.35);color:#ff8080;font-size:13px;display:flex;align-items:center;justify-content:center">✕</div>
+      <div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:600;text-decoration:line-through;color:#888">${ex.icon} ${ex.title}</div>
+      <div style="font-size:11.5px;color:#777;margin-top:2px">No fuiste hoy${todayLog.skipMovedTo?` · se recupera el ${dayNameOf(todayLog.skipMovedTo)}`:""} · no cuenta para hoy</div></div>
+      <button onclick="retakeGym()" style="font-size:11px;color:#9fd0ff;background:none;padding:0;flex-shrink:0">↩︎ retomar</button>
+    </div>`;
   } else if(trackEx){
-    const skipBtn=(isMove&&!ex.done)?`<button onclick="toggleSkipMove()" style="display:block;margin-top:4px;font-size:11px;color:#ff9b9b;background:none;padding:0">⊘ no lo hice</button>`:"";
+    const skipBtn=(isMove&&!ex.done)?`<button onclick="toggleSkipMove()" style="display:block;margin-top:4px;font-size:11px;color:#ff9b9b;background:none;padding:0">⊘ no lo hice</button>`
+      :(ex.kind==='gym'&&!ex.done)?`<button onclick="modSkipGym(true)" style="display:block;margin-top:4px;font-size:11px;color:#ff9b9b;background:none;padding:0">⊘ no fui</button>`:"";
     html+=row(ex.done, ex.icon, ex.title, ex.sub,
       `<span style="font-size:11px;color:#ffa94d">${ex.kind==='gym'?'ejercicio':ex.kind==='home'?'en casa':'caminata'}</span>`,
       "togglePlanExercise()", skipBtn);
@@ -2581,6 +2595,9 @@ function catchUpMissedGym(){
     if(log&&log.mode==="extrema") continue;               // ese día estaba en Rutina Extrema (sin gym)
     if(log&&log.gymDone) continue;                        // sí entrenó ese día
     lsSet("gym-recovered-"+k,true);                       // marca para no repetir
+    // No lo marcaste en ningún sitio: ese día queda como "Gym saltado" (historial, revisión de ayer, conteo semanal).
+    if(log){ log.gymSkipped=true; log.autoSkipped=true; lsSet("log-"+k,log); }
+    lsSet("gym-skips-"+getWeekKey(),(lsGet("gym-skips-"+getWeekKey())||0)+1);
     const dest=rescheduleWorkout(gymWorkoutFor(d),0);     // recupéralo desde HOY
     if(dest) moved.push({to:dest});
   }
@@ -2990,7 +3007,8 @@ function unskipGymToday(){
   if(todayLog.skipMovedTo){ localStorage.removeItem("gym-override-"+todayLog.skipMovedTo); delete todayLog.skipMovedTo; }
 }
 
-function modSkipGym(){
+// stay=true: tocado desde el plan de Hoy → se queda en Hoy con un aviso (desde ✏️ Modificar va al chat).
+function modSkipGym(stay){
   const wt=getTodayWorkoutType();
   const already=todayLog.gymSkipped;                       // tocarlo 2 veces no cuenta 2 saltadas
   todayLog.gymSkipped=true;
@@ -3006,8 +3024,17 @@ function modSkipGym(){
   const movedTxt=already?(todayLog.skipMovedTo?`Ya estaba reprogramado para el ${dayNameOf(todayLog.skipMovedTo)}.`:"Ya lo tenías marcado."):moved?`Lo reprogramé para el ${moved.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}.`:"Esta semana ya no queda día libre para recuperarlo; el lunes arrancan de nuevo las 5 rutinas.";
   closeModify();
   updateTodayUI();
+  if(stay===true){ showToast(`❌ Gym de hoy: no fuiste. ${movedTxt}`); return; }
   renderMsg("assistant",`❌ Gym de hoy marcado como saltado. ${movedTxt}\n\n${sk>=2?"⚠️ Llevas "+sk+" sesiones saltadas esta semana. La próxima es prioritaria — no puede fallar.":"✅ No pasa nada, lo recuperas. Asegúrate de ir el día reprogramado."}\n\nHoy sin el extra calórico del gym (${WORKOUTS[wt]?.calBurn||300} kcal menos disponibles). Mantén la comida ligera esta noche.`,null,true);
   setView("chat");
+}
+
+// ↩︎ Retomar: quita el "No fui" de hoy y el gym vuelve a quedar pendiente (si al final no vas, mañana se detecta solo).
+function retakeGym(){
+  unskipGymToday();
+  localStorage.removeItem("gym-recovered-"+todayKey());
+  lsSet("log-"+todayKey(),todayLog);
+  updateTodayUI();
 }
 
 function modDidGym(){
@@ -3628,6 +3655,7 @@ function dayReview(){
   if(y.drankAlcohol) bad.push(`🥃 ${y.alcoholCount||"?"} trago${y.alcoholCount===1?"":"s"} (~${y.alcoholCal||0} kcal)`);
   if(late.length) bad.push(`Comiste de madrugada: ${late.map(m=>m.description).join(", ").slice(0,60)}`);
   if(y.gymDone||y.cardioDone) good.push(y.gymDone?"Gym ✓":"Caminata ✓");
+  else if(y.gymSkipped&&y.mode!=="extrema") bad.push(y.autoSkipped?"Gym sin hacer (no lo marcaste: se reprogramó solo)":"No fuiste al gym");
   if((y.water||0)<WATER_GOAL*0.6) bad.push(`Agua ${y.water||0}/${WATER_GOAL} vasos`);
   // Órdenes de hoy (máx 3, por prioridad)
   const st=kitchen(), meat=["pechuga","molleja","muslo","res","pescado"].find(k=>st[k]>=150);
@@ -3664,7 +3692,7 @@ function coachKitchenTxt(){
 function coachYesterdayTxt(){
   const y=lsGet("log-"+yesterdayKey());
   if(!y||!y.meals||!y.meals.length) return "Sin registros.";
-  return `${y.meals.map(m=>`${m.time} ${m.description} (${m.calories}kcal, ${m.protein}g)`).join("; ")} | TOTAL ${y.totalCalories}kcal · ${y.totalProtein}g proteína${y.drankAlcohol?` · 🥃 ${y.alcoholCount} tragos ~${y.alcoholCal}kcal`:""} · ${y.gymDone?"gym ✓":y.cardioDone?"caminata ✓":"sin ejercicio"} · agua ${y.water||0}/${WATER_GOAL}`;
+  return `${y.meals.map(m=>`${m.time} ${m.description} (${m.calories}kcal, ${m.protein}g)`).join("; ")} | TOTAL ${y.totalCalories}kcal · ${y.totalProtein}g proteína${y.drankAlcohol?` · 🥃 ${y.alcoholCount} tragos ~${y.alcoholCal}kcal`:""} · ${y.gymDone?"gym ✓":y.cardioDone?"caminata ✓":y.gymSkipped?"❌ gym saltado":"sin ejercicio"} · agua ${y.water||0}/${WATER_GOAL}`;
 }
 
 // ══════════════════════════════════════════════════════
@@ -4181,7 +4209,7 @@ function updateProgressUI(){
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding:10px 16px">
         <div>
           <div style="font-size:12px;font-weight:600">${new Date(l.date+"T12:00:00").toLocaleDateString("es-ES",{weekday:"short",day:"numeric",month:"short"})}</div>
-          <div style="font-size:11px;color:#888;margin-top:2px">${l.gymDone?`<span style="color:#63ffb4">🏋️ Gym</span>`:""}${l.cardioDone?`<span style="color:#63ffb4"> 🚶</span>`:""}${l.drankAlcohol?`<span style="color:#ff6464"> 🥃${l.alcoholCount||""}</span>`:""}</div>
+          <div style="font-size:11px;color:#888;margin-top:2px">${l.gymDone?`<span style="color:#63ffb4">🏋️ Gym</span>`:l.gymSkipped?`<span style="color:#ff8080">❌ Gym saltado</span>`:""}${l.cardioDone?`<span style="color:#63ffb4"> 🚶</span>`:""}${l.drankAlcohol?`<span style="color:#ff6464"> 🥃${l.alcoholCount||""}</span>`:""}</div>
         </div>
         <div style="text-align:right">
           <div style="font-size:13px;font-weight:700;color:${l.totalCalories<=dayBudget(l)+100?"#63ffb4":"#ff6464"}">${l.totalCalories} kcal</div>

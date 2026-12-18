@@ -468,7 +468,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 // PROFILE & CONSTANTS
 // ══════════════════════════════════════════════════════
 // PROFILE editable: arranca con estos valores por defecto y se sobreescribe con lo guardado.
-const APP_VERSION = "2026-12-17.2244"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
+const APP_VERSION = "2026-12-18.1905"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
 const PROFILE = Object.assign({
   name:"Rubiel", age:34, weight:83.4, height:180,
   startWeight:83.4, startDate:"2026-06-08",
@@ -2491,6 +2491,7 @@ function closePhotoConfirm(){
 async function recalcPhotoName(){
   const name=(document.getElementById("pc-name").value||"").trim();
   if(!name) return;
+  if(meatInfo.pc&&onlyCounted("pc")){plateRest.pc={cal:0,prot:0};fillMeatFields("pc");return;} // solo huevos/carne: nada que preguntar
   if(!getApiKey()){alert("Primero configura tu API key de Gemini.");return;}
   const btn=document.getElementById("pc-recalc-btn"), label=btn.textContent;
   btn.textContent="⏳…";btn.disabled=true;
@@ -3111,7 +3112,7 @@ const numOrNull=v=>v===""?null:Number(v);
 
 function portionHtml(px){
   return `<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(99,255,180,.04);border:1px solid rgba(99,255,180,.14)">
-    <div style="font-size:12.5px;font-weight:600;color:#63ffb4;margin-bottom:6px">🥩 Carne o pescado que comiste <span style="font-weight:400;color:#777">(opcional, más exacto)</span></div>
+    <div style="font-size:12.5px;font-weight:600;color:#63ffb4;margin-bottom:6px">🥩 Carne, pescado o huevos que comiste <span style="font-weight:400;color:#777">(opcional, más exacto)</span></div>
     <div style="display:flex;gap:6px">
       <select id="${px}-meat" class="field-input" style="flex:1.5;margin:0;padding:10px" onchange="meatManual['${px}']=true;onMeatType('${px}')">${Object.entries(PROT_FOODS).map(([k,f])=>`<option value="${k}">${f.n}</option>`).join("")}</select>
       <div style="flex:1;position:relative"><input id="${px}-grams" class="field-input" type="number" inputmode="decimal" placeholder="0" oninput="this.dataset.typed=1;calcMeat('${px}')" style="margin:0;padding-right:28px"><span id="${px}-unit" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:12px;color:#777">g</span></div>
@@ -3142,6 +3143,7 @@ function resetPortion(px){
   meatInfo[px]=null;meatManual[px]=false;plateBase[px]=null;plateRest[px]=null;clearTimeout(restTimer[px]);
   riceOn[px]=false;kitFromCook[px]=true;
   ["grams","whites"].forEach(f=>{const el=document.getElementById(px+"-"+f);el.value="";delete el.dataset.typed;});
+  document.getElementById(px+"-meat-res").textContent="Ej: cocinaste 1 kg de pescado y comiste la mitad → escribe 500.";
   setMeatCooked(px,false);setEggSize(px,eggSize(),true);autoMeatType(px,true);renderKitBox(px);
 }
 // Tipo de carne según la descripción (si no lo elegiste tú a mano).
@@ -3154,13 +3156,13 @@ function autoMeatType(px,force){
   if(sel.value!==k||force){sel.value=k;onMeatType(px);}
   if(k==="huevo") eggsFromDesc(px,t);
 }
-// "5 huevos small, 2 enteros y 3 claras" en la descripción → rellena enteros, claras y tamaño
+// "3 huevos small y 2 claras" o "2 enteros y 3 claras" en la descripción → rellena enteros, claras y tamaño
 // (lo que ya escribiste tú a mano en las casillas no se toca).
 function eggsFromDesc(px,t){
   const W={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8};
   const num=re=>{const m=t.match(new RegExp("(\\d+|"+Object.keys(W).join("|")+")\\s*"+re));return m?(W[m[1]]||parseInt(m[1])):null;};
   const cl=num("claras?"), whole=num("(huevos?\\s*)?enteros?"), tot=num("huevos?");
-  const en=whole!=null?whole:tot!=null?(cl!=null&&tot>cl?tot-cl:tot):null;
+  const en=whole!=null?whole:tot; // "3 huevos y 2 claras" = 3 enteros + 2 claras
   const z=/\b(small|peque[ñn]os?)\b/.test(t)?"s":/\b(medianos?|medium)\b/.test(t)?"m":/\b(xl|extra ?grandes?|jumbo)\b/.test(t)?"xl":/\b(grandes?|large)\b/.test(t)?"l":null;
   const g=document.getElementById(px+"-grams"), w=document.getElementById(px+"-whites");
   if(z) setEggSize(px,z,true);
@@ -3231,8 +3233,20 @@ function renderKitBox(px){
 }
 // El resto del plato (arroz, frijoles…) no depende de los gramos: se pide a la IA UNA vez, sola,
 // al dejar de escribir. Cambiar gramos, crudo/cocido o el tipo ya no necesita recalcular.
+// ¿La descripción es SOLO lo ya contado ("3 huevos small y 2 claras revueltos")? Entonces el resto es 0,
+// sin preguntar a la IA (que si no, se inventa pan o aceite). "frito", "con aceite", "pan"… sí cuentan como resto.
+function onlyCounted(px){
+  const k=document.getElementById(px+"-meat").value, w=MEAT_WORDS.find(([m])=>m===k);
+  let t=(pxEl(px,"desc").value||"").toLowerCase().split(" · ")[0];
+  t=t.replace(/\d+([.,]\d+)?\s*(g|gr|gramos?|kg|uds?)?\b/g," ")
+     .replace(/\b(huevos?|claras?|enteros?|yemas?|small|peque[ñn]os?|medianos?|medium|grandes?|large|xl|extra|jumbo|revueltos?|revoltillo|duros?|hervidos?|cocidos?|sancochados?|pochados?|tortilla|omelette?|crudos?|a la plancha|plancha|sin aceite|de|del|y|con|en|un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|solo|solamente|nada m[aá]s|carne|pescado|lata)\b/g," ");
+  if(w) t=t.replace(new RegExp(w[1].source,"g")," ");
+  t=t.replace(/[\s,.+()\/·-]+/g,"");
+  return !t;
+}
 function scheduleRestCalc(px){
   clearTimeout(restTimer[px]);
+  if(meatInfo[px]&&!plateRest[px]&&onlyCounted(px)){plateRest[px]={cal:0,prot:0};fillMeatFields(px);return;}
   if(!meatInfo[px]||plateRest[px]||!(pxEl(px,"desc").value||"").trim()||!getApiKey()||!navigator.onLine) return;
   restTimer[px]=setTimeout(()=>{
     if(meatInfo[px]&&!plateRest[px]) (px==="log"?calcLogMeal():recalcPhotoName());
@@ -3245,13 +3259,15 @@ function fillMeatFields(px){
   pr.value=m.prot+(r?r.prot:0);
   c.value=r?m.kcal+r.cal:Math.max(m.kcal,(b&&b.cal)||0);
   const btn=px==="log"?"🧮 Calcular":(photoConfirmData&&photoConfirmData.cal?"🔄 Recalcular":"🔄 Calcular");
-  document.getElementById(px+"-meat-res").innerHTML=`= <b style="color:#63ffb4">${m.prot} g de proteína</b> y ~${m.kcal} kcal de la carne.`+
-    (r?` + resto del plato: ${r.prot} g · ${r.cal} kcal.`:((pxEl(px,"desc").value||"").trim()&&getApiKey()?" ⏳ Sumando el resto del plato…":` Escribe qué más lleva el plato y toca ${btn}.`));
+  document.getElementById(px+"-meat-res").innerHTML=`${escHtml(m.txt.charAt(0).toUpperCase()+m.txt.slice(1))}: <b style="color:#63ffb4">${m.kcal} kcal · ${m.prot} g prot.</b>`+
+    (r&&!r.cal&&!r.prot?`<br><span style="color:#777">Nada más en el plato. ¿Le pusiste aceite, pan…? Escríbelo y lo sumo.</span>`
+    :r?`<br>+ Resto del plato (pan, arroz, aceite…): ${r.cal} kcal · ${r.prot} g<br>= <b>Total: ${m.kcal+r.cal} kcal · ${m.prot+r.prot} g</b>`
+      :((pxEl(px,"desc").value||"").trim()&&getApiKey()?"<br>⏳ Sumando el resto del plato…":`<br>Escribe qué más lleva el plato y toca ${btn}.`));
 }
 // Prompt para la IA cuando ya hay gramos: que calcule SOLO lo que no es la carne.
 function mealRestPrompt(px,desc){
   const m=meatInfo[px];lastAiRest[px]=!!m;if(!m)return null;
-  return `Comida: "${desc}". Ya calculé aparte ${m.txt} (${m.prot} g de proteína, ${m.kcal} kcal). Estima SOLO el resto del plato (arroz, frijoles, pan, aceite, salsas, bebidas), SIN contar esa carne. Si no hay nada más, pon 0. Evalúa la calidad del plato completo. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
+  return `Comida: "${desc}". Ya calculé aparte ${m.txt} (${m.prot} g de proteína, ${m.kcal} kcal). Estima SOLO el resto del plato (arroz, frijoles, pan, aceite, salsas, bebidas), SIN contar eso que ya calculé (ni otra vez los huevos/claras/carne mencionados). Si no hay nada más, pon 0. Evalúa la calidad del plato completo. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
 }
 // Tras calcular con la IA: con gramos, lo que devolvió es el resto del plato; sin gramos, el plato entero.
 function afterAiCalc(px){
@@ -3281,6 +3297,7 @@ function setLogQuality(q){
 async function calcLogMeal(){
   const desc=(document.getElementById("log-desc").value||"").trim();
   if(!desc){alert("Escribe primero qué comiste.");return;}
+  if(meatInfo.log&&onlyCounted("log")){plateRest.log={cal:0,prot:0};fillMeatFields("log");return;}
   if(!getApiKey()){alert("Primero configura tu API key de Gemini.");return;}
   if(!navigator.onLine){alert("Sin conexión. Guarda la comida así: queda marcada ⏳ y la calculo sola cuando vuelva internet.");return;}
   const btn=document.getElementById("log-calc-btn");
@@ -3710,7 +3727,7 @@ let _pendBusy=false;
 async function aiMealEstimate(m){
   const pm=m.pendMeat;
   const prompt=pm
-    ?`Comida: "${m.description}". Ya calculé aparte ${pm.txt} (${pm.prot} g de proteína, ${pm.kcal} kcal). Estima SOLO el resto del plato (arroz, frijoles, pan, aceite, salsas, bebidas), SIN contar esa carne. Si no hay nada más, pon 0. Evalúa la calidad del plato completo. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`
+    ?`Comida: "${m.description}". Ya calculé aparte ${pm.txt} (${pm.prot} g de proteína, ${pm.kcal} kcal). Estima SOLO el resto del plato (arroz, frijoles, pan, aceite, salsas, bebidas), SIN contar eso que ya calculé (ni otra vez los huevos/claras/carne mencionados). Si no hay nada más, pon 0. Evalúa la calidad del plato completo. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`
     :`Estima los valores nutricionales de esta comida/snack: "${m.description}". Considera las cantidades mencionadas. Responde SOLO un objeto JSON sin texto extra: {"calorias":ENTERO,"proteina":GRAMOS_ENTEROS,"calidad":"alta|media|baja"}`;
   const data=await geminiCall({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:200,temperature:0.2,thinkingConfig:{thinkingBudget:0}}});
   const txt=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").replace(/```json/gi,"").replace(/```/g,"");

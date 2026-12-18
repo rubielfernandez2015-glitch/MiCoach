@@ -200,14 +200,11 @@ details[open] summary .chev{transform:rotate(90deg)}
   <!-- Ejercicio de hoy (detalle de la rutina) -->
   <div id="workout-card" class="card" style="margin:6px 0 10px"></div>
 
-  <input type="file" id="fridge-input" accept="image/*" style="display:none" onchange="onFridgePhoto(event)">
-  <button onclick="openFridgePhoto()" style="width:100%;padding:12px;margin:4px 0 2px;border-radius:14px;background:rgba(255,180,60,.08);border:1px solid rgba(255,180,60,.25);color:#ffa94d;font-size:13.5px;font-weight:600">📸 ¿Qué cocino con lo que hay? <span style="font-weight:400;color:#a98">· foto de tu nevera</span></button>
   <!-- 🔥 Rutina Extrema: reglas (diario) -->
   <div id="extrema-rules"></div>
 
-  <!-- 🤤 Tengo hambre + 🍗 Mi cocina (lo ya cocinado) -->
+  <!-- 🤤 Tengo hambre (Mi cocina, compras y recetas viven en la pestaña Cocina) -->
   <button onclick="openHungry()" style="width:100%;padding:13px;margin:10px 0 6px;border-radius:14px;background:linear-gradient(135deg,rgba(255,169,77,.18),rgba(255,140,0,.1));border:1px solid rgba(255,169,77,.35);color:#ffa94d;font-size:14.5px;font-weight:700">🤤 Tengo hambre — ¿qué como?</button>
-  <div id="kitchen-card" class="card" style="padding:12px 14px"></div>
 
   <!-- Meals actually logged -->
   <div class="section-label" style="margin-top:16px">Comidas registradas hoy</div>
@@ -254,13 +251,24 @@ details[open] summary .chev{transform:rotate(90deg)}
 <!-- RECETAS -->
 <div id="screen-recetas" class="screen">
   <div style="margin-bottom:14px">
-    <div style="font-size:22px;font-weight:700;margin-bottom:4px">Recetas fitness</div>
-    <div style="font-size:13px;color:#666">Mismos alimentos del plan, bien preparados</div>
+    <div style="font-size:22px;font-weight:700;margin-bottom:4px">Cocina</div>
+    <div style="font-size:13px;color:#666">Lo que tienes hecho, lo que hay que comprar y cómo prepararlo</div>
   </div>
-  <div class="card" style="font-size:12.5px;color:#bbb;line-height:1.5;margin-bottom:14px">
-    🔥 Todo a la <b>plancha, hervido o air fryer</b>. Grasa solo en <b>spray (aguacate u oliva)</b>. Sin freír en aceite ni empanizar. Así mantienes la proteína alta y el déficit. Toca una receta para ver ingredientes y pasos.
-  </div>
-  <div id="recipes-list"></div>
+  <!-- 🍗 Mi cocina (lo ya cocinado) -->
+  <div id="kitchen-card" class="card" style="padding:12px 14px"></div>
+  <button onclick="openHungry()" style="width:100%;padding:12px;margin:8px 0 4px;border-radius:14px;background:linear-gradient(135deg,rgba(255,169,77,.18),rgba(255,140,0,.1));border:1px solid rgba(255,169,77,.35);color:#ffa94d;font-size:14px;font-weight:700">🤤 Tengo hambre — ¿qué como?</button>
+  <input type="file" id="fridge-input" accept="image/*" style="display:none" onchange="onFridgePhoto(event)">
+  <button onclick="openFridgePhoto()" style="width:100%;padding:12px;margin:4px 0 2px;border-radius:14px;background:rgba(255,180,60,.08);border:1px solid rgba(255,180,60,.25);color:#ffa94d;font-size:13.5px;font-weight:600">📸 ¿Qué cocino con lo que hay? <span style="font-weight:400;color:#a98">· foto de tu nevera</span></button>
+  <!-- 🛒 Lista de compras -->
+  <div id="shop-card" style="margin-top:12px"></div>
+  <!-- 📖 Recetas (plegadas) -->
+  <details id="recipes-wrap" class="card" style="margin-top:8px" ontoggle="if(this.open)renderRecipes()">
+    <summary style="font-size:14px;font-weight:700;color:#9fd0ff;cursor:pointer">📖 Recetas fitness <span style="font-weight:400;color:#888;font-size:12px">· mismos alimentos del plan, bien preparados</span></summary>
+    <div style="font-size:12.5px;color:#bbb;line-height:1.5;margin-top:10px">
+      🔥 Todo a la <b>plancha, hervido o air fryer</b>. Grasa solo en <b>spray (aguacate u oliva)</b>. Sin freír en aceite ni empanizar. Así mantienes la proteína alta y el déficit. Toca una receta para ver ingredientes y pasos.
+    </div>
+    <div id="recipes-list"></div>
+  </details>
 </div>
 
 <!-- BOTTOM NAV -->
@@ -275,7 +283,7 @@ details[open] summary .chev{transform:rotate(90deg)}
     <span style="font-size:20px">📈</span><span style="font-size:10px;font-weight:600">Progreso</span>
   </button>
   <button onclick="setView('recetas')" id="nav-recetas" style="flex:1;padding:12px 8px 14px;display:flex;flex-direction:column;align-items:center;gap:3px;color:#555">
-    <span style="font-size:20px">🍴</span><span style="font-size:10px;font-weight:600">Recetas</span>
+    <span style="font-size:20px">🍴</span><span style="font-size:10px;font-weight:600">Cocina</span>
   </button>
 </div>
 
@@ -468,7 +476,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 // PROFILE & CONSTANTS
 // ══════════════════════════════════════════════════════
 // PROFILE editable: arranca con estos valores por defecto y se sobreescribe con lo guardado.
-const APP_VERSION = "2026-12-18.2108"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
+const APP_VERSION = "2026-12-18.2206"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
 const PROFILE = Object.assign({
   name:"Rubiel", age:34, weight:83.4, height:180,
   startWeight:83.4, startDate:"2026-06-08",
@@ -1216,7 +1224,7 @@ function setView(v){
   });
   if(v==="chat") scrollChat();
   if(v==="progress") updateProgressUI();
-  if(v==="recetas") renderRecipes();
+  if(v==="recetas"){ renderKitchen(); renderShopCard(); }
 }
 
 // ══════════════════════════════════════════════════════
@@ -1345,25 +1353,30 @@ function renderRecipes(){
 function recipeScore(r,t){
   return (r.tags||[]).reduce((n,tag,i)=>n+(t.includes(tag)?(i===0?2:1):0),0);
 }
-// Mapea la sugerencia de una comida del plan a su receta. Dos pasadas: primero busca dentro de la MISMA
-// franja (desayuno con huevo → revoltillo, no una merienda); si nada coincide, busca en todas las recetas.
+// Mapea la sugerencia de una comida del plan a su receta: gana la que más coincide en TODAS las recetas,
+// y la de la misma franja solo desempata (+0.5). Así "batido de whey + 2 huevos duros" en el desayuno
+// abre el batido y no el revoltillo. Si nada coincide (ej. "Libre con cabeza") → null.
 function findRecipe(suggest,slotId){
   const t=(suggest||"").toLowerCase();
   const catBySlot={m1:"Desayuno",m2:"Merienda",m3:"Cena",m4:"Antojo dulce",x1:"Desayuno",x2:"Merienda",x3:"Cena"};
   const cat=catBySlot[slotId];
-  const pick=pool=>{ let best=null,bs=0; pool.forEach(r=>{const s=recipeScore(r,t);if(s>bs){bs=s;best=r;}}); return bs>0?best:null; };
-  return pick(RECIPES.filter(r=>r.cat===cat)) || pick(RECIPES) || RECIPES.find(r=>r.cat===cat) || RECIPES[0];
+  let best=null,bs=0;
+  RECIPES.forEach(r=>{ const s=recipeScore(r,t); if(s>0&&s+(r.cat===cat?0.5:0)>bs){bs=s+(r.cat===cat?0.5:0);best=r;} });
+  return best;
 }
 
-// Abre la pestaña Recetas y despliega + centra la receta de esa comida.
+// Abre la pestaña Cocina, despliega Recetas y centra la receta de esa comida (o la lista si no hay una que encaje).
 function openRecipeFor(slotId){
   const m=((dailyPlan&&dailyPlan.meals)||[]).find(x=>x.id===slotId);
   const r=findRecipe(m?m.suggest:"",slotId);
   setView("recetas");
-  const idx=RECIPES.indexOf(r);
+  const wrap=document.getElementById("recipes-wrap");
+  wrap.open=true; renderRecipes();
+  document.querySelectorAll("#recipes-list details[open]").forEach(d=>{d.open=false;});
   setTimeout(()=>{
-    const el=document.getElementById("recipe-"+idx);
+    const el=r&&document.getElementById("recipe-"+RECIPES.indexOf(r));
     if(el){ el.open=true; el.scrollIntoView({behavior:"smooth",block:"center"}); }
+    else { wrap.scrollIntoView({behavior:"smooth",block:"start"}); showToast("Esta comida no tiene receta fija: elige una de la lista"); }
   },80);
 }
 
@@ -1770,6 +1783,7 @@ function updateTodayUI(){
   renderHealth();
   renderNextMeal();
   renderKitchen();
+  renderShopCard();
   renderDayReview();
   scheduleMealReminders();
   updateHeaderSub();
@@ -2619,15 +2633,7 @@ const extremaOpen={rules:false, menu:false, shop:false};
 function renderExtremaMenu(){
   const rEl=document.getElementById("extrema-rules"), wEl=document.getElementById("extrema-weekly");
   if(!rEl||!wEl)return;
-  if(!isExtrema()){
-    rEl.innerHTML="";
-    wEl.innerHTML=`<div class="section-label" style="margin-top:18px">🗓️ Para la semana</div>
-    <details ${extremaOpen.shop?"open":""} ontoggle="extremaOpen.shop=this.open">
-      <summary style="font-size:13px;font-weight:700;color:#63ffb4;padding:10px 0;cursor:pointer">🛒 Lista de compras de la semana</summary>
-      ${renderShoppingHtml()}
-    </details>`;
-    return;
-  }
+  if(!isExtrema()){ rEl.innerHTML=""; wEl.innerHTML=""; return; }
   const t=extremaTargets();
   const today=logicalNow().getDay();
   const names=["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
@@ -2675,9 +2681,14 @@ function renderExtremaMenu(){
     <summary style="font-size:13px;font-weight:700;color:#ff8c42;padding:10px 0;cursor:pointer">📅 Menú de la semana · qué comer cada día</summary>
     ${days}
   </details>
-  <details ${extremaOpen.shop?"open":""} ontoggle="extremaOpen.shop=this.open">
-    <summary style="font-size:13px;font-weight:700;color:#63ffb4;padding:10px 0;cursor:pointer">🛒 Lista de compras de la semana</summary>
-    ${renderShoppingHtml()}
+  <div style="font-size:11.5px;color:#888;padding:4px 0">🛒 La lista de compras está en la pestaña <b onclick="setView('recetas')" style="color:#63ffb4;cursor:pointer">🍴 Cocina</b>.</div>`;
+}
+// 🛒 Lista de compras en la pestaña Cocina (plegable, recuerda si la dejaste abierta).
+function renderShopCard(){
+  const el=document.getElementById("shop-card"); if(!el) return;
+  el.innerHTML=`<details class="card" ${extremaOpen.shop?"open":""} ontoggle="extremaOpen.shop=this.open">
+    <summary style="font-size:14px;font-weight:700;color:#63ffb4;cursor:pointer">🛒 Lista de compras de la semana <span style="font-weight:400;color:#888;font-size:12px">· ${isExtrema()?"🔥 Rutina Extrema":"🏋️ Plan Gym"}</span></summary>
+    <div style="margin-top:8px">${renderShoppingHtml()}</div>
   </details>`;
 }
 
@@ -2893,9 +2904,9 @@ function renderShoppingHtml(){
     </div>`;
 }
 function toggleShop(id){
-  const ck=shopChecks(); ck[id]=!ck[id]; lsSet("shop-"+getWeekKey(),ck); renderExtremaMenu();
+  const ck=shopChecks(); ck[id]=!ck[id]; lsSet("shop-"+getWeekKey(),ck); renderShopCard();
 }
-function clearShopChecks(){ lsSet("shop-"+getWeekKey(),{}); renderExtremaMenu(); }
+function clearShopChecks(){ lsSet("shop-"+getWeekKey(),{}); renderShopCard(); }
 // Solo actualiza el total (sin re-pintar), para no quitarte el foco mientras escribes precios.
 function setShopPrice(id,val){
   const pr=shopPrices(); const v=parseFloat(val);
@@ -3415,7 +3426,7 @@ function kitQtyTxt(k,q){
   const n=Math.round(q), pl={huevo:"huevos",lata:"latas","porción":"porciones"};
   return n+" "+(n===1?d.unit:pl[d.unit])+(k==="arroz"?` de ~${d.kcal} kcal`:"");
 }
-let kitOpen=false, kitSel="pechuga";
+let kitOpen=true, kitSel="pechuga"; // en su pestaña Cocina se muestra abierta
 function kitUnitOpts(k){const d=kitDef(k);if(k==="arroz") return [2,3,4,5,6].map(n=>`<option value="p${n}" ${n===4?"selected":""}>vasitos crudos → ${n} porciones</option>`).join("");return d.unit==="g"?`<option value="raw">g crudos (peso del paquete)</option><option value="cooked">g cocidos</option>`:d.unit==="huevo"?`<option value="u">huevos</option><option value="c30">cartones de 30</option>`:`<option value="u">latas</option>`;}
 // Cambiar el tipo NO redibuja la tarjeta: así no se borra la cantidad ya escrita ni se cuela en otro tipo.
 function kitTypeChange(){

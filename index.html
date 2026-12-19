@@ -420,7 +420,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 
     <button class="mod-option" onclick="modCardio()">
       <span style="font-size:22px">🚶</span>
-      <div><div style="font-weight:600">Hice cardio / caminé</div><div style="font-size:12px;color:#888;margin-top:2px">+150 kcal disponibles</div></div>
+      <div><div style="font-weight:600">Hice otro cardio (bici, elíptica…)</div><div style="font-size:12px;color:#888;margin-top:2px">+150 kcal · si caminaste, anota los pasos en Hoy</div></div>
     </button>
 
     <button onclick="closeModify()" style="width:100%;padding:13px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#888;font-size:14px;margin-top:4px">Cerrar</button>
@@ -476,7 +476,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 // PROFILE & CONSTANTS
 // ══════════════════════════════════════════════════════
 // PROFILE editable: arranca con estos valores por defecto y se sobreescribe con lo guardado.
-const APP_VERSION = "2026-12-19.1300"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
+const APP_VERSION = "2026-12-19.1600"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
 const PROFILE = Object.assign({
   name:"Rubiel", age:34, weight:83.4, height:180,
   startWeight:83.4, startDate:"2026-06-08",
@@ -950,13 +950,29 @@ function weekDayKeys(){
   return keys;
 }
 
+// 🚶 Pasos del día (caminadora + calle, se suman). 1000 pasos ≈ 40 kcal, pero solo devolvemos
+// la MITAD al presupuesto (el gasto por ejercicio se sobreestima) y con tope: la inclinación
+// u otro extra queda como colchón a favor del déficit.
+const STEP_KCAL=0.04, STEP_RETURN=0.5, STEP_BONUS_MAX=300;
+function daySteps(log){ return ((log&&log.stepsLog)||[]).reduce((a,n)=>a+n,0); }
+function stepsKcal(log){ return Math.round(daySteps(log)*STEP_KCAL); }
+function stepsBonus(log){ return Math.min(STEP_BONUS_MAX, Math.round(stepsKcal(log)*STEP_RETURN/10)*10); }
+// Bono por movimiento fuera del gym. La caminata marcada (+150 fijo) y los pasos no se suman dos
+// veces: cuenta lo mayor. La rutina en casa (Extrema Lun/Mié/Vie) sí se suma aparte.
+function moveBonus(log){
+  const extrema=(log===todayLog)?isExtrema():log.mode==="extrema";
+  const isHome=extrema&&!!GYM_SCHEDULE[new Date(log.date+"T12:00:00").getDay()];
+  const home=(log.cardioDone&&isHome?150:0)+(log.extraDone==="HOME"?150:0);
+  const walk=(log.cardioDone&&!isHome?150:0)+(log.extraDone==="WALK"?150:0);
+  return home+Math.max(walk, stepsBonus(log));
+}
+
 // Presupuesto que "merecía" un día según su propia actividad (sin el ajuste semanal, para no recursar).
 function dayBudget(log){
   // Cada día se mide con la meta del modo que tenía ese día (gym o Rutina Extrema).
   let b=(log.mode==="extrema")?extremaTargets().cal:PROFILE.targetCalories;
   if(log.gymDone) b+=log.exerciseCal||300;
-  if(log.cardioDone) b+=150;
-  if(log.extraDone) b+=150;
+  b+=moveBonus(log);
   b-=(log.alcoholCal||0);
   return b;
 }
@@ -986,8 +1002,7 @@ function getWeekStatus(){
 function getTotalCalBudget(){
   let budget = tgtCal();
   if(todayLog.gymDone) budget += WORKOUTS[getTodayWorkoutType()]?.calBurn || 300;
-  if(todayLog.cardioDone) budget += 150;
-  if(todayLog.extraDone) budget += 150; // recuperación de caminata/casa
+  budget += moveBonus(todayLog); // caminata/pasos, rutina en casa, recuperaciones
   budget -= (todayLog.alcoholCal || 0);
   // Ajuste semanal: reparte el exceso/déficit de los días cerrados entre los que quedan
   budget -= getWeekStatus().adjustment;
@@ -1508,7 +1523,7 @@ ${isExtrema()?`
 ⚠️ MODO ACTUAL: 🔥 RUTINA EXTREMA (esto REEMPLAZA la rutina de gym descrita arriba). Rubiel dejó su trabajo y está construyendo su propio ingreso; ahora NO va al gym y pone toda su energía en eso. Nada de presionarlo ni regañarlo por el gym. Su día ahora: ayuno con agua/café/té hasta ~2pm; DESAYUNO FUERTE 2-3pm; merienda de proteína opcional ~6pm (solo si hay hambre o le falta proteína); COMIDA PRINCIPAL 9pm. Regla de carbohidratos: venía comiendo mucho arroz y pan → 1 puño por comida (¾ taza arroz cocido O 2 rebanadas de pan O 1 vianda mediana), nunca arroz y pan juntos, mejor mitad arroz/mitad frijoles, pan solo en el desayuno. Plato: ½ vegetales, ¼ proteína, ¼ carbohidrato. Movimiento: Lun/Mié/Vie rutina en casa de 15 min (lagartijas, sentadillas, zancadas, fondos, plancha, superman); Mar/Jue/Sáb caminar 30-40 min u 8000 pasos; Dom descanso. Consejo clave para él: cocinar el domingo para la semana (pollo, frijoles, huevos duros) para no improvisar con pan. Si dice que vuelve al gym, dile que toque "🏋️ Plan Gym" arriba en Hoy y todo su plan de gym vuelve tal cual.
 `:""}
 METAS: ${tgtCal()}kcal base · ${tgtProt()}g proteína · Déficit ${tgtTdee()-tgtCal()}kcal/día (nivel: ${DEFICIT_LEVELS[PROFILE.deficitLevel]?.label||"Moderado"})
-PRESUPUESTO HOY: ${budget}kcal (ajustado por ejercicio${todayLog.gymDone?` +${workout.calBurn||300}kcal gym`:""}${todayLog.cardioDone?" +150kcal cardio":""}${todayLog.alcoholCal>0?` -${todayLog.alcoholCal}kcal alcohol`:""})
+PRESUPUESTO HOY: ${budget}kcal (ajustado por ejercicio${todayLog.gymDone?` +${workout.calBurn||300}kcal gym`:""}${moveBonus(todayLog)>0?` +${moveBonus(todayLog)}kcal movimiento`:""}${daySteps(todayLog)?` | PASOS HOY: ${daySteps(todayLog)} (~${stepsKcal(todayLog)} kcal quemadas; a propósito solo devuelvo la mitad al presupuesto, tope ${STEP_BONUS_MAX})`:""}${todayLog.alcoholCal>0?` -${todayLog.alcoholCal}kcal alcohol`:""})
 BALANCE SEMANAL: ${wk.closedDays===0?"Sin días cerrados aún esta semana.":`${wk.pastSurplus>0?"+":""}${wk.pastSurplus}kcal acumulados en ${wk.closedDays} día(s). ${wk.adjustment>0?`Ajuste hoy: -${wk.adjustment}kcal (recuperando exceso).`:wk.pastSurplus<-100?`Margen de ${-wk.pastSurplus}kcal a favor (se queda como déficit extra, NO se reparte para comer de más).`:"Sin ajuste."} Quedan ${wk.remaining} días.`}
 
 PROGRESO PESO: ${weights.length===0?"Sin pesajes aún.":`${weights.map(w=>w.date+":"+w.weight+"kg").join(", ")} | Cambio: ${wDiff>0?"+":""}${wDiff}kg`}
@@ -1541,7 +1556,7 @@ CONOCIMIENTO NUTRICIONAL:
 - Café negro / té verde SIN azúcar = 0 kcal, NO rompen el ayuno; ayudan con energía y apetito en la mañana. Ayuno ~11pm→2:30pm (~15.5h), beneficioso.
 - Comida ligera nocturna (10-11pm) = caseína (yogur griego, requesón, claras), baja en carbohidratos: proteína lenta para el músculo de noche sin frenar la pérdida de grasa. Es opcional; saltarla = un poco más de déficit.
 - Alimentos clave: huevo entero, aguacate, yogur griego (caseína nocturna), salmón (omega-3), espinaca (magnesio), semillas calabaza (zinc), pollo/carne.
-- Pasos: 1000 pasos ≈ 40kcal quemadas.
+- Pasos: 1000 pasos ≈ 40kcal quemadas. Anota en Hoy los pasos de caminadora y calle (se suman, también en días de gym); al presupuesto solo vuelve la mitad, tope 300 kcal, para no comerse el déficit. Si pregunta por la inclinación: no se anota, ese extra queda a su favor.
 - Hábitos populares (sé honesto: ayudan, no son milagro): agua al despertar (sí, hidratación); jengibre (digestión, algo antiinflamatorio); vinagre de manzana 1 cda diluida antes de comer (efecto pequeño en saciedad/azúcar; con pajita; no si hay reflujo o gastritis); pizca de sal marina en el agua solo si da dolor de cabeza en ayuno (no con presión alta); agua con gas sin azúcar como cambio del refresco. Lo que de verdad desinflama: dormir, déficit moderado, verduras de hoja, frutas de colores, omega-3 y menos ultraprocesados y alcohol. Folato: espinaca, brócoli, frijoles, aguacate, hígado.
 - Si supera calorías un día: el exceso se recupera distribuyendo en siguientes días.
 - Suplementos opcionales seguros y baratos (solo si pregunta o viene al caso): creatina monohidrato 5g/día (músculo), vitamina D si poco sol, omega-3 si poco pescado, multivitamínico en déficit, proteína en polvo si no llega a su meta. Siempre con moderación; no reemplazan comida; ante dudas médicas, consultar profesional.
@@ -1755,8 +1770,8 @@ function updateTodayUI(){
   const bonusEl=document.getElementById("cal-bonus");
   let bonusParts=[];
   if(todayLog.gymDone) bonusParts.push(`+${workout.calBurn||300} gym`);
-  if(todayLog.cardioDone) bonusParts.push("+150 cardio");
-  if(todayLog.extraDone) bonusParts.push("+150 recuperación");
+  { const mb=moveBonus(todayLog), st=daySteps(todayLog);
+    if(mb>0) bonusParts.push(`+${mb} ${st?"por pasos":"movimiento"}`); }
   if(todayLog.alcoholCal>0) bonusParts.push(`-${todayLog.alcoholCal} alcohol`);
   if(wk.adjustment>0) bonusParts.push(`-${wk.adjustment} recup. semanal`);
   else if(wk.adjustment<0) bonusParts.push(`+${-wk.adjustment} margen semanal`);
@@ -1771,9 +1786,10 @@ function updateTodayUI(){
 
   // Badges
   const bej=document.getElementById("badge-ej");
-  bej.innerHTML=`<div style="font-size:20px">${todayLog.gymDone?"🏋️":todayLog.cardioDone?"🚶":gymSkippedToday?"❌":"⬜"}</div><div style="font-size:11px;margin-top:4px;color:${todayLog.gymDone||todayLog.cardioDone?"#63ffb4":gymSkippedToday?"#ff8080":"#666"}">${todayLog.gymDone?"Gym ✓":todayLog.cardioDone?"Cardio ✓":gymSkippedToday?"No fui al gym":"Sin ejercicio"}</div>`;
-  bej.style.background=todayLog.gymDone||todayLog.cardioDone?"rgba(99,255,180,.08)":"rgba(255,255,255,.03)";
-  bej.style.borderColor=todayLog.gymDone||todayLog.cardioDone?"rgba(99,255,180,.3)":"rgba(255,255,255,.07)";
+  const stToday=daySteps(todayLog), moved=todayLog.gymDone||todayLog.cardioDone||stToday>0;
+  bej.innerHTML=`<div style="font-size:20px">${todayLog.gymDone?"🏋️":moved?"🚶":gymSkippedToday?"❌":"⬜"}</div><div style="font-size:11px;margin-top:4px;color:${moved?"#63ffb4":gymSkippedToday?"#ff8080":"#666"}">${todayLog.gymDone?"Gym ✓"+(stToday?" + 🚶":""):todayLog.cardioDone?"Cardio ✓":stToday?stToday.toLocaleString("es-ES")+" pasos":gymSkippedToday?"No fui al gym":"Sin ejercicio"}</div>`;
+  bej.style.background=moved?"rgba(99,255,180,.08)":"rgba(255,255,255,.03)";
+  bej.style.borderColor=moved?"rgba(99,255,180,.3)":"rgba(255,255,255,.07)";
 
   const balc=document.getElementById("badge-alc");
   balc.innerHTML=`<div style="font-size:20px">${todayLog.drankAlcohol?"🥃":"💧"}</div><div style="font-size:11px;margin-top:4px;color:${todayLog.drankAlcohol?"#ff6464":"#63ffb4"}">${todayLog.drankAlcohol?todayLog.alcoholCount+" trago(s)":"Sin alcohol"}</div>`;
@@ -2129,6 +2145,23 @@ function renderPlan(){
       "Te faltó la del "+dayNameOf(extra.from)+" · +150 disponibles",
       `<span style="font-size:11px;color:#9fd0ff">extra</span>`, "toggleExtraMove()", null);
   }
+  // 🚶 Pasos de hoy: todos los días (con o sin gym). Caminadora y calle se van sumando.
+  { const st=daySteps(todayLog), n=(todayLog.stepsLog||[]).length;
+    html+=`<div class="card" style="padding:12px 14px;margin-bottom:8px">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div style="width:26px;text-align:center;font-size:18px;flex-shrink:0">🚶</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:13.5px;font-weight:600">${st?`${st.toLocaleString("es-ES")} pasos hoy`:"¿Caminaste hoy?"}</div>
+          <div style="font-size:11.5px;color:#888;margin-top:2px">${st?`~${stepsKcal(todayLog)} kcal · +${stepsBonus(todayLog)} disponibles${stepsBonus(todayLog)>=STEP_BONUS_MAX?" (tope)":""}`:"Caminadora o calle: anota los pasos, se van sumando"}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+        <input id="steps-input" type="number" inputmode="numeric" min="0" placeholder="pasos (ej. 4500)" onkeydown="if(event.key==='Enter')addSteps()" style="flex:1;min-width:0;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:#eee;font-size:14px">
+        <button onclick="addSteps()" style="padding:9px 14px;border-radius:10px;background:rgba(99,255,180,.12);border:1px solid rgba(99,255,180,.3);color:#63ffb4;font-size:13px;font-weight:700;white-space:nowrap">+ sumar</button>
+      </div>
+      ${n?`<button onclick="undoSteps()" style="margin-top:6px;font-size:11px;color:#9fd0ff;background:none;padding:0">↩︎ quitar el último (${todayLog.stepsLog[n-1].toLocaleString("es-ES")})</button>`:""}
+    </div>`;
+  }
   // Resumen de re-planificación en tiempo real (Coach-A)
   const plan=getAdjustedPlan();
   if(plan.remainingCount>0){
@@ -2269,6 +2302,20 @@ function togglePlanExercise(){
     if(todayLog.gymDone){unskipGymToday();todayLog.exercised=true;todayLog.exerciseCal=WORKOUTS[wt]?.calBurn||300;todayLog.gymType=wt;}
     else delete todayLog.gymType;
   }
+  lsSet("log-"+todayKey(),todayLog);updateTodayUI();
+}
+
+function addSteps(){
+  const inp=document.getElementById("steps-input");
+  const n=Math.round(Number(inp&&inp.value));
+  if(!n||n<=0||n>60000){ if(inp){inp.style.borderColor="#ff8080";inp.focus();} return; }
+  todayLog.stepsLog=(todayLog.stepsLog||[]).concat(n);
+  todayLog.exercised=true;
+  lsSet("log-"+todayKey(),todayLog);updateTodayUI();
+}
+function undoSteps(){
+  if(!(todayLog.stepsLog||[]).length) return;
+  todayLog.stepsLog=todayLog.stepsLog.slice(0,-1);
   lsSet("log-"+todayKey(),todayLog);updateTodayUI();
 }
 
@@ -3675,7 +3722,7 @@ function yesterdayKey(){const d=new Date(todayKey()+"T12:00:00");d.setDate(d.get
 function dayReview(){
   const y=lsGet("log-"+yesterdayKey());
   if(!y||!y.meals||!y.meals.length) return null;
-  const tp=tgtProt(), budget=tgtCal()+(y.gymDone?300:0)+(y.cardioDone?150:0);
+  const tp=tgtProt(), budget=tgtCal()+(y.gymDone?300:0)+moveBonus(y);
   const nMeals=y.meals.length, mains=y.meals.filter(m=>m.calories>=350).length;
   const late=y.meals.filter(m=>{const h=parseInt(m.time);return h>=0&&h<DAY_CUTOFF_HOUR;});
   const pPct=y.totalProtein/tp, cal=y.totalCalories+(y.alcoholCal||0);
@@ -3687,7 +3734,8 @@ function dayReview(){
   else good.push(`Calorías ${cal}/${budget}`);
   if(y.drankAlcohol) bad.push(`🥃 ${y.alcoholCount||"?"} trago${y.alcoholCount===1?"":"s"} (~${y.alcoholCal||0} kcal)`);
   if(late.length) bad.push(`Comiste de madrugada: ${late.map(m=>m.description).join(", ").slice(0,60)}`);
-  if(y.gymDone||y.cardioDone) good.push(y.gymDone?"Gym ✓":"Caminata ✓");
+  const ySt=daySteps(y);
+  if(y.gymDone||y.cardioDone||ySt) good.push([y.gymDone?"Gym ✓":y.cardioDone?"Caminata ✓":"", ySt?`🚶 ${ySt.toLocaleString("es-ES")} pasos`:""].filter(Boolean).join(" + "));
   else if(y.gymSkipped&&y.mode!=="extrema") bad.push(y.autoSkipped?"Gym sin hacer (no lo marcaste: se reprogramó solo)":"No fuiste al gym");
   if((y.water||0)<WATER_GOAL*0.6) bad.push(`Agua ${y.water||0}/${WATER_GOAL} vasos`);
   // Órdenes de hoy (máx 3, por prioridad)
@@ -3725,7 +3773,7 @@ function coachKitchenTxt(){
 function coachYesterdayTxt(){
   const y=lsGet("log-"+yesterdayKey());
   if(!y||!y.meals||!y.meals.length) return "Sin registros.";
-  return `${y.meals.map(m=>`${m.time} ${m.description} (${m.calories}kcal, ${m.protein}g)`).join("; ")} | TOTAL ${y.totalCalories}kcal · ${y.totalProtein}g proteína${y.drankAlcohol?` · 🥃 ${y.alcoholCount} tragos ~${y.alcoholCal}kcal`:""} · ${y.gymDone?"gym ✓":y.cardioDone?"caminata ✓":y.gymSkipped?"❌ gym saltado":"sin ejercicio"} · agua ${y.water||0}/${WATER_GOAL}`;
+  return `${y.meals.map(m=>`${m.time} ${m.description} (${m.calories}kcal, ${m.protein}g)`).join("; ")} | TOTAL ${y.totalCalories}kcal · ${y.totalProtein}g proteína${y.drankAlcohol?` · 🥃 ${y.alcoholCount} tragos ~${y.alcoholCal}kcal`:""} · ${y.gymDone?"gym ✓":y.cardioDone?"caminata ✓":y.gymSkipped?"❌ gym saltado":"sin ejercicio"}${daySteps(y)?` · ${daySteps(y)} pasos`:""} · agua ${y.water||0}/${WATER_GOAL}`;
 }
 
 // ══════════════════════════════════════════════════════
@@ -4010,7 +4058,8 @@ function getWeeklyReport(){
   const avgCal=daysLogged?Math.round(withData.reduce((a,l)=>a+l.totalCalories,0)/daysLogged):0;
   const avgProt=daysLogged?Math.round(withData.reduce((a,l)=>a+l.totalProtein,0)/daysLogged):0;
   const gymDays=logs.filter(l=>l.gymDone).length;
-  const walkDays=logs.filter(l=>l.cardioDone).length;
+  const walkDays=logs.filter(l=>l.cardioDone||daySteps(l)>0).length;
+  const weekSteps=logs.reduce((a,l)=>a+daySteps(l),0);
   const alcoholDays=logs.filter(l=>l.drankAlcohol).length;
   // 🔥 Rutina Extrema: movimiento sin gym (casa Lun/Mié/Vie, caminata el resto), agua y regla arroz/pan.
   const ex=isExtrema();
@@ -4051,7 +4100,7 @@ function getWeeklyReport(){
   if(daysElapsed>=3 && waterAvg!==null && waterAvg<6) dev.push(`Poca agua (prom. ${waterAvg} vasos)`);
   if(ex && daysElapsed>=3 && carbDays<Math.ceil(daysElapsed/2)) dev.push(`Regla del arroz y pan: ${carbDays} de ${daysElapsed} días`);
   if(daysElapsed>=3 && consistency<60) dev.push(`Registro inconsistente (${consistency}%)`);
-  return {ex,homeDays,exWalkDays,waterAvg,carbDays,daysElapsed,daysLogged,consistency,avgCal,avgProt,protAdh,gymDays,walkDays,alcoholDays,qa,qm,qb,totalMeals,trend,trendColor,wDelta,dev,wk};
+  return {ex,homeDays,exWalkDays,waterAvg,carbDays,daysElapsed,daysLogged,consistency,avgCal,avgProt,protAdh,gymDays,walkDays,weekSteps,alcoholDays,qa,qm,qb,totalMeals,trend,trendColor,wDelta,dev,wk};
 }
 
 // ══════════════════════════════════════════════════════
@@ -4159,7 +4208,7 @@ async function coachWeeklyAnalysis(){
 - Días registrados: ${r.daysLogged}/${r.daysElapsed} (consistencia ${r.consistency}%)
 - Promedio: ${r.avgCal} kcal/día, proteína ${r.avgProt}g (${r.protAdh}% de meta ${tgtProt()}g)
 - Balance calórico semanal: ${r.wk.pastSurplus>0?"+":""}${r.wk.pastSurplus} kcal
-${r.ex?`- MODO: Rutina Extrema (sin gym; está construyendo su propio negocio, no lo presiones con el gym). Rutina en casa: ${r.homeDays}/3 días, caminatas: ${r.exWalkDays}/3, regla arroz/pan cumplida ${r.carbDays}/${r.daysElapsed} días, alcohol: ${r.alcoholDays} día(s)`:`- Gym: ${r.gymDays} día(s), caminata: ${r.walkDays}, alcohol: ${r.alcoholDays} día(s)`}
+${r.ex?`- MODO: Rutina Extrema (sin gym; está construyendo su propio negocio, no lo presiones con el gym). Rutina en casa: ${r.homeDays}/3 días, caminatas: ${r.exWalkDays}/3, regla arroz/pan cumplida ${r.carbDays}/${r.daysElapsed} días, alcohol: ${r.alcoholDays} día(s)`:`- Gym: ${r.gymDays} día(s), caminata: ${r.walkDays}, pasos anotados en la semana: ${r.weekSteps}, alcohol: ${r.alcoholDays} día(s)`}
 - Agua promedio: ${r.waterAvg===null?"sin registrar":r.waterAvg+" vasos de 250 ml/día (meta "+WATER_GOAL+")"}
 - Calidad de comidas: ${r.qa} alta, ${r.qm} media, ${r.qb} baja
 - Cambio de peso: ${r.wDelta===null?"sin pesajes suficientes":(r.wDelta>0?"+":"")+r.wDelta+"kg"}
@@ -4242,7 +4291,7 @@ function updateProgressUI(){
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding:10px 16px">
         <div>
           <div style="font-size:12px;font-weight:600">${new Date(l.date+"T12:00:00").toLocaleDateString("es-ES",{weekday:"short",day:"numeric",month:"short"})}</div>
-          <div style="font-size:11px;color:#888;margin-top:2px">${l.gymDone?`<span style="color:#63ffb4">🏋️ Gym</span>`:l.gymSkipped?`<span style="color:#ff8080">❌ Gym saltado</span>`:""}${l.cardioDone?`<span style="color:#63ffb4"> 🚶</span>`:""}${l.drankAlcohol?`<span style="color:#ff6464"> 🥃${l.alcoholCount||""}</span>`:""}</div>
+          <div style="font-size:11px;color:#888;margin-top:2px">${l.gymDone?`<span style="color:#63ffb4">🏋️ Gym</span>`:l.gymSkipped?`<span style="color:#ff8080">❌ Gym saltado</span>`:""}${l.cardioDone||daySteps(l)?`<span style="color:#63ffb4"> 🚶${daySteps(l)?(daySteps(l)/1000).toFixed(1).replace(".",",")+"k":""}</span>`:""}${l.drankAlcohol?`<span style="color:#ff6464"> 🥃${l.alcoholCount||""}</span>`:""}</div>
         </div>
         <div style="text-align:right">
           <div style="font-size:13px;font-weight:700;color:${l.totalCalories<=dayBudget(l)+100?"#63ffb4":"#ff6464"}">${l.totalCalories} kcal</div>

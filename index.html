@@ -355,7 +355,7 @@ details[open] summary .chev{transform:rotate(90deg)}
     </div>
     <div class="field-label">Meta proteína (g)</div>
     <input class="field-input" id="set-prot" type="number">
-    <div style="font-size:11px;color:#666;margin-top:12px;line-height:1.4">⏰ Horarios fijos de cada modo — 🏋️ Plan Gym: café 11h · rompe-ayuno 2:30pm · pre-entreno 5pm · cena 8:30pm · ligera opcional 10:30pm. 🔥 Rutina Extrema: desayuno 2:30pm · merienda opcional 6pm · comida 9pm. Si te levantas a otra hora, antes de marcar tu primera comida usa "🌅 Me acabo de levantar" en Hoy (o escribe en el chat «me levanté 1pm»). "↺ Horario normal" devuelve las horas fijas.</div>
+    <div style="font-size:11px;color:#666;margin-top:12px;line-height:1.4">⏰ Horarios fijos de cada modo — 🏋️ Plan Gym: café 11h · rompe-ayuno 2:30pm · pre-entreno 5pm · cena 8:30pm · ligera opcional 10:30pm. 🔥 Rutina Extrema: desayuno 2:30pm · merienda opcional 6pm · comida 9pm. Si te levantas a otra hora, antes de marcar tu primera comida usa "🌅 Me acabo de levantar" en Hoy (o escribe en el chat «me levanté» —toma la hora actual— o «me levanté 1pm»). "↺ Horario normal" devuelve las horas fijas.</div>
     <button onclick="saveSettings()" class="btn-primary">Guardar</button>
     <button onclick="closeSettings()" class="btn-secondary" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#888">Cancelar</button>
     <div style="border-top:1px solid rgba(255,255,255,.08);margin:16px 0 10px"></div>
@@ -476,7 +476,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 // PROFILE & CONSTANTS
 // ══════════════════════════════════════════════════════
 // PROFILE editable: arranca con estos valores por defecto y se sobreescribe con lo guardado.
-const APP_VERSION = "2026-12-18.2249"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
+const APP_VERSION = "2026-12-19.1200"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
 const PROFILE = Object.assign({
   name:"Rubiel", age:34, weight:83.4, height:180,
   startWeight:83.4, startDate:"2026-06-08",
@@ -1469,7 +1469,7 @@ function buildPrompt(){
   const wk=getWeekStatus();
   const skipsThisWeek=lsGet("gym-skips-"+getWeekKey())||0;
 
-  return `Eres el entrenador personal de Rubiel, 34 años, 1.80m, empezó en 83.4kg. Meta: perder grasa abdominal y ganar definición muscular. Horario nocturno: duerme ~3am-11am; al despertar (11am) solo café negro sin azúcar manteniendo el ayuno; primera comida (rompe-ayuno fuerte) 2:30pm; pre-entreno ~5pm; gym ~6pm; cena fuerte 8-9pm; comida ligera opcional con caseína 10-11pm si tiene hambre. Ventana de comida 2:30pm-~11pm. Tiene gimnasio en el edificio con equipos completos. Gym 3x/semana (Lun/Mié/Vie) con un programa ROTATIVO de 5 rutinas (A:Pecho+Tríceps, B:Espalda+Bíceps, C:Piernas+Hombros, D:Full-body Funcional, E:Core+Cardio) que avanza cada sesión para dar variedad. Mar/Jue/Sáb = caminata (~8,000 pasos, recuperación activa). Domingo = descanso total. IMPORTANTE: el día cuenta hasta las 5am (no medianoche). Una comida registrada de madrugada (12am-5am) pertenece al día anterior, no abre uno nuevo — la app ya la suma al día correcto. Si el usuario dice que algo que comió tarde es "de ayer", confírmale que sí cuenta para ese día y que su presupuesto de hoy se ajusta solo con el balance semanal.
+  return `Eres el entrenador personal de Rubiel, 34 años, 1.80m, empezó en 83.4kg. Meta: perder grasa abdominal y ganar definición muscular. Horario nocturno: duerme ~3am-11am (horario típico; si hoy se levantó a otra hora, manda el HORARIO DE COMIDAS HOY de abajo); al despertar solo café negro sin azúcar manteniendo el ayuno; primera comida (rompe-ayuno fuerte) 2:30pm; pre-entreno ~5pm; gym ~6pm; cena fuerte 8-9pm; comida ligera opcional con caseína 10-11pm si tiene hambre. Ventana de comida 2:30pm-~11pm. Tiene gimnasio en el edificio con equipos completos. Gym 3x/semana (Lun/Mié/Vie) con un programa ROTATIVO de 5 rutinas (A:Pecho+Tríceps, B:Espalda+Bíceps, C:Piernas+Hombros, D:Full-body Funcional, E:Core+Cardio) que avanza cada sesión para dar variedad. Mar/Jue/Sáb = caminata (~8,000 pasos, recuperación activa). Domingo = descanso total. IMPORTANTE: el día cuenta hasta las 5am (no medianoche). Una comida registrada de madrugada (12am-5am) pertenece al día anterior, no abre uno nuevo — la app ya la suma al día correcto. Si el usuario dice que algo que comió tarde es "de ayer", confírmale que sí cuenta para ese día y que su presupuesto de hoy se ajusta solo con el balance semanal.
 
 ${isExtrema()?`
 ⚠️ MODO ACTUAL: 🔥 RUTINA EXTREMA (esto REEMPLAZA la rutina de gym descrita arriba). Rubiel dejó su trabajo y está construyendo su propio ingreso; ahora NO va al gym y pone toda su energía en eso. Nada de presionarlo ni regañarlo por el gym. Su día ahora: ayuno con agua/café/té hasta ~2pm; DESAYUNO FUERTE 2-3pm; merienda de proteína opcional ~6pm (solo si hay hambre o le falta proteína); COMIDA PRINCIPAL 9pm. Regla de carbohidratos: venía comiendo mucho arroz y pan → 1 puño por comida (¾ taza arroz cocido O 2 rebanadas de pan O 1 vianda mediana), nunca arroz y pan juntos, mejor mitad arroz/mitad frijoles, pan solo en el desayuno. Plato: ½ vegetales, ¼ proteína, ¼ carbohidrato. Movimiento: Lun/Mié/Vie rutina en casa de 15 min (lagartijas, sentadillas, zancadas, fondos, plancha, superman); Mar/Jue/Sáb caminar 30-40 min u 8000 pasos; Dom descanso. Consejo clave para él: cocinar el domingo para la semana (pollo, frijoles, huevos duros) para no improvisar con pan. Si dice que vuelve al gym, dile que toque "🏋️ Plan Gym" arriba en Hoy y todo su plan de gym vuelve tal cual.
@@ -1517,7 +1517,7 @@ INSTRUCCIONES:
 1. Adapta siempre al log de hoy Y al historial.
 2. Breve y directo (máx 5 líneas salvo análisis de foto o plan del día).
 3. Cuando el usuario MUESTRE una foto de comida O DESCRIBA por texto algo que comió/va a comer (ej. "comí pollo con arroz", "me comí 2 huevos"), estima y añade al final exactamente: AUTO-LOG:nombre|calorias|proteina|calidad (números sin unidades; calidad = alta, media o baja según valor nutricional: alta=proteína magra+verduras/integral, baja=frito/azúcar/ultraprocesado). NO uses AUTO-LOG si solo pregunta o conversa sin haber comido algo concreto.
-4. Si dice "me levanté" (con o sin hora, ej. "me levanté 11"): EMPIEZA con la REVISIÓN DE AYER como entrenador exigente pero cercano (usa AYER EN DETALLE): 1 línea de lo que hizo bien y 1-2 líneas de lo que falló con números (proteína vs meta, cuántas comidas fuertes —1 sola comida al día es un error grave para ganar músculo—, tragos, comer de madrugada, agua). Luego 2-3 ÓRDENES concretas para hoy con gramos y horas, usando lo que hay en MI COCINA. Después muéstrale el plan completo del día (qué comer, qué ejercicio, metas) usando el HORARIO DE COMIDAS de arriba. Si dio una hora, esa es su hora REAL de despertar (no la actual) y las comidas ya se recolocaron desde ahí; confírmaselo.
+4. Si dice "me levanté" (con o sin hora, ej. "me levanté 11"): EMPIEZA con la REVISIÓN DE AYER como entrenador exigente pero cercano (usa AYER EN DETALLE): 1 línea de lo que hizo bien y 1-2 líneas de lo que falló con números (proteína vs meta, cuántas comidas fuertes —1 sola comida al día es un error grave para ganar músculo—, tragos, comer de madrugada, agua). Luego 2-3 ÓRDENES concretas para hoy con gramos y horas, usando lo que hay en MI COCINA. Después muéstrale el plan completo del día (qué comer, qué ejercicio, metas) usando el HORARIO DE COMIDAS de arriba. Si dio una hora, esa es su hora REAL de despertar; si no dio hora, se levantó AHORA. En ambos casos las comidas ya se recolocaron desde esa hora (salvo que ya hubiera marcado comidas); usa SOLO el HORARIO DE COMIDAS de arriba, nunca las 11am/2:30pm fijas, y confírmale la hora de su primera comida.
 5. ${isExtrema()?"Está en Rutina Extrema (sin gym): NO marques urgencias por gym; anímalo a la caminata o la rutina en casa de hoy sin presión.":"Si lleva 3+ días sin gym: marca como urgente e indica qué ejercicios priorizar."}
 6. Si modifica plan: recalcula déficit y di cómo recuperarlo.
 7. SALUD (actúa como asesor de salud): cuando venga al caso (al despertar, tras alcohol, si falta proteína, antes del gym o de noche), RECONOCE lo que ya marcó hecho (✓) y sugiere SOLO lo pendiente (⬜) — 1-2 suplementos/hábitos SEGUROS del PLAN DE SALUD de hoy con el porqué en 1 línea; recuérdale que son opcionales. NUNCA recetes medicamentos con receta; si menciona un medicamento suyo, ayúdale solo a recordarlo y, ante dudas médicas, dile que consulte a su médico.
@@ -1554,11 +1554,11 @@ async function sendMsg(){
     const gt=getTodayWorkoutType();if(isGymType(gt))todayLog.gymType=gt;
     lsSet("log-"+todayKey(),todayLog);updateTodayUI();
   }
-  // "Me levanté 11" / "desperté a las 7" → ancla el día a ESA hora real (no la actual) y recoloca las comidas.
-  let wokeAt=null;
+  // "Me levanté 11" / "desperté a las 7" → ancla el día a ESA hora real y recoloca las comidas.
+  // Sin hora ("Me levanté 🌅") → la hora real es AHORA (no las 11am fijas de la rutina).
   if(/levant|despert|buen[oa]s?\s+d[ií]a/.test(lower)){
-    const hhmm=parseTimeFromText(msgText);
-    if(hhmm){ applyWakeTime(hhmm); wokeAt=hhmm; }
+    const now=new Date();
+    applyWakeTime(parseTimeFromText(msgText)||toHHMM(now.getHours()*60+now.getMinutes()));
   }
 
   const apiMsgs=[];

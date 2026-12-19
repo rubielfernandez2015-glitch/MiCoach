@@ -476,7 +476,7 @@ details[open] summary .chev{transform:rotate(90deg)}
 // PROFILE & CONSTANTS
 // ══════════════════════════════════════════════════════
 // PROFILE editable: arranca con estos valores por defecto y se sobreescribe con lo guardado.
-const APP_VERSION = "2026-12-19.1200"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
+const APP_VERSION = "2026-12-19.1300"; // lo actualiza update.ps1 al publicar (aviso de versión nueva)
 const PROFILE = Object.assign({
   name:"Rubiel", age:34, weight:83.4, height:180,
   startWeight:83.4, startDate:"2026-06-08",
@@ -1231,7 +1231,9 @@ function setView(v){
 // RECETAS FITNESS (plancha / hervido / air fryer · spray aguacate-oliva)
 // Macros aproximadas por ración. Alineadas con recomposición: proteína alta + déficit.
 // ══════════════════════════════════════════════════════
-const RECIPE_CATS=["Cena","Merienda","Antojo dulce","Desayuno","Básicos"];
+const RECIPE_CATS=["Cena","Merienda","Antojo dulce","Desayuno","Avena","Básicos"];
+// Nota bajo el título de la sección (solo donde hace falta explicar cuándo se come).
+const RECIPE_CAT_NOTES={Avena:"🥣 Carbohidrato de energía y fibra: llena mucho y es barata, pero trae poca proteína, por eso cada receta la acompaña con proteína. Va en el desayuno o la merienda, NO en la cena. Cuenta como el arroz/pan de esa comida (no le sumes los dos). Avena en hojuelas natural, no la instantánea de sobrecito con sabor."};
 const RECIPES=[
   {cat:"Cena",emoji:"🍗",name:"Pechuga jugosa a la air fryer",kcal:600,prot:55,
    ing:["200 g pechuga de pollo","Spray de aceite de aguacate","Ajo en polvo, pimentón, orégano, sal y pimienta","150 g arroz integral cocido + brócoli al vapor"],
@@ -1296,7 +1298,31 @@ const RECIPES=[
   {cat:"Básicos",emoji:"🍚",name:"Arroz integral suelto",kcal:215,prot:5,
    ing:["1 taza de arroz integral","2½ tazas de agua","Sal · spray de oliva (opcional)"],
    steps:["Enjuaga el arroz hasta que el agua salga clara.","Hierve con el agua y sal, tapa y fuego bajo 35–40 min.","Apaga, reposa tapado 10 min y suelta con tenedor."],
-   tip:"Cocina lote para 3 días. Más fibra y saciedad que el arroz blanco."}
+   tip:"Cocina lote para 3 días. Más fibra y saciedad que el arroz blanco."},
+  {cat:"Avena",emoji:"🥣",name:"Avena proteica de olla",kcal:350,prot:30,para:"Desayuno (2:30pm) · Merienda",
+   ing:["40 g avena en hojuelas (½ taza)","200 ml agua o leche descremada","1 medida de proteína (vainilla o chocolate)","Canela · ½ guineo en rodajas"],
+   steps:["Pon la avena con el agua/leche a fuego medio y revuelve 3–4 min hasta que espese.","Apaga el fuego y AHORA mezcla la proteína (si hierve con ella se pone grumosa).","Termina con canela y el guineo por encima."],
+   tip:"La forma clásica: caliente, llena mucho y con la proteína llega a ~30 g."},
+  {cat:"Avena",emoji:"🍮",name:"Avena cremosa con claras",kcal:220,prot:19,para:"Desayuno (2:30pm) · Merienda",
+   ing:["40 g avena en hojuelas","200 ml agua","4 claras (o ~120 ml de claras de cartón)","Canela, vainilla, estevia"],
+   steps:["Cocina la avena con el agua 2–3 min a fuego medio.","Baja el fuego, echa las claras y revuelve SIN parar 1–2 min hasta que cuajen dentro de la avena.","Endulza con estevia, canela y vainilla."],
+   tip:"Revolviendo rápido no sabe a huevo: queda esponjosa y con el doble de volumen."},
+  {cat:"Avena",emoji:"🥞",name:"Panqueques de avena y guineo",kcal:310,prot:19,para:"Desayuno (2:30pm) · Merienda para llevar",
+   ing:["40 g avena","1 huevo + 2 claras","½ guineo maduro","Canela, ½ cdita de polvo de hornear · spray de aceite"],
+   steps:["Licúa todo hasta que quede una mezcla lisa (reposa 2 min para que espese).","Sartén antiadherente a fuego medio-bajo con un spray.","Vierte círculos pequeños; voltea cuando salgan burbujas (1–2 min por lado)."],
+   tip:"Con yogur griego encima (+100 g = +10 g prot) son una comida completa. Se pueden hacer de lote y guardar en la nevera."},
+  {cat:"Avena",emoji:"🫙",name:"Overnight oats (avena de nevera)",kcal:320,prot:23,para:"Desayuno (2:30pm) · Merienda · sin cocinar",
+   ing:["40 g avena en hojuelas","150 g yogur griego natural","100 ml leche descremada","Canela, estevia · fruta picada al servir"],
+   steps:["La noche antes, mezcla avena, yogur, leche y canela en un frasco.","Tapa y a la nevera (mínimo 4 h).","Al día siguiente añade la fruta y cómela fría."],
+   tip:"2 minutos de preparación y te espera lista al levantarte. Haz 2–3 frascos de una vez."},
+  {cat:"Avena",emoji:"🥤",name:"Batido llenador con avena",kcal:370,prot:37,para:"Merienda · Desayuno rápido",
+   ing:["1 taza de leche descremada","1 medida de proteína","30 g avena cruda","½ guineo · hielo · canela"],
+   steps:["Licúa primero la avena sola unos segundos (queda en polvo, sin grumos).","Agrega el resto y licúa 30–40 s."],
+   tip:"La avena hace el batido espeso y te aguanta varias horas sin hambre."},
+  {cat:"Avena",emoji:"🍳",name:"Avena salada con huevo",kcal:290,prot:17,para:"Desayuno (2:30pm) · si no te gusta lo dulce",
+   ing:["40 g avena en hojuelas","200 ml agua o caldo bajo en sal","2 huevos","Cebollín, ajo en polvo, pimienta · espinaca (opcional)"],
+   steps:["Cocina la avena en el caldo 3 min con el ajo y la espinaca.","Haz los huevos pochados o fritos con spray y ponlos encima.","Termina con cebollín y pimienta."],
+   tip:"Como un arroz cremoso con huevo. Si le sumas 2 claras al cocinar, sube a ~24 g de proteína."}
 ];
 
 // Etiquetas por receta para mapear la sugerencia del plan a la receta correcta. La 1ª etiqueta es la
@@ -1317,7 +1343,13 @@ const RECIPE_TAGS={
   "Mug cake proteico (microondas)":["mug cake","bizcocho"],
   "Revoltillo proteico con boniato":["revoltillo","tortilla","huevos","avena","claras"],
   "Huevos perfectos (duro y pochado)":["huevo perfecto","pochado"],
-  "Arroz integral suelto":["arroz integral"]
+  "Arroz integral suelto":["arroz integral"],
+  "Avena proteica de olla":["avena proteica","avena de olla"],
+  "Avena cremosa con claras":["avena con claras","avena cremosa"],
+  "Panqueques de avena y guineo":["panqueque","pancake"],
+  "Overnight oats (avena de nevera)":["overnight","avena de nevera"],
+  "Batido llenador con avena":["batido llenador"],
+  "Avena salada con huevo":["avena salada"]
 };
 RECIPES.forEach(r=>{ r.tags=RECIPE_TAGS[r.name]||[]; });
 
@@ -1329,10 +1361,11 @@ function renderRecipes(){
     const items=RECIPES.filter(r=>r.cat===cat);
     if(!items.length) return;
     html+=`<div class="section-label" style="margin-top:18px">${cat}</div>`;
+    if(RECIPE_CAT_NOTES[cat]) html+=`<div style="font-size:12px;color:#aaa;line-height:1.45;margin:-2px 0 8px">${RECIPE_CAT_NOTES[cat]}</div>`;
     items.forEach(r=>{
       html+=`<details class="card" id="recipe-${RECIPES.indexOf(r)}" style="margin-bottom:8px">
         <summary style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <span style="font-weight:600;font-size:14px">${r.emoji} ${r.name}</span>
+          <span style="font-weight:600;font-size:14px">${r.emoji} ${r.name}${r.para?`<span style="display:block;font-weight:400;font-size:11px;color:#9fd0ff;margin-top:2px">🕑 ${r.para}</span>`:""}</span>
           <span style="display:flex;align-items:center;gap:8px;white-space:nowrap"><span style="font-size:11px;color:#ffa94d">${r.kcal} kcal · ${r.prot}g</span><span class="chev">▶</span></span>
         </summary>
         <div style="margin-top:10px;font-size:13px;color:#ccc;line-height:1.5">
